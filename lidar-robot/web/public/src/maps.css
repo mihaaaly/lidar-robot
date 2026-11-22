@@ -468,7 +468,8 @@
 
 /* -------------------------------------------------------- Empty / notice */
 
-.map-empty {
+.map-empty,
+.catalog-status {
     padding: 18px 20px;
     background: var(--panel);
     border-radius: 12px;
@@ -476,6 +477,48 @@
     color: var(--text-muted);
     font-size: 12px;
     line-height: 1.5;
+}
+
+.catalog-status > :not([hidden]) + :not([hidden]) {
+    margin-top: 10px;
+}
+
+.has-catalog .catalog-demo-only,
+.app [hidden] {
+    display: none;
+}
+
+.map-grid .map-card--catalog {
+    height: auto;
+    min-width: 0;
+}
+
+.map-card--catalog .map-info {
+    min-width: 0;
+    padding: 16px 46px 16px 16px;
+    border-top: 0;
+}
+
+.map-card--catalog .map-props {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.has-catalog .map-context {
+    align-self: start;
+    min-height: 0;
+    height: auto;
+}
+
+.has-catalog .context-metadata {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.has-catalog .context-property dd,
+.has-catalog .context-name-row h3 {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .link-button {
@@ -758,9 +801,12 @@
     justify-content: center;
     gap: 12px;
     background: var(--accent);
+    border: 0;
     border-radius: 8px;
     color: var(--accent-ink);
+    font-family: inherit;
     font-size: 13px;
+    cursor: pointer;
     font-weight: 600;
     line-height: 1;
     text-decoration: none;

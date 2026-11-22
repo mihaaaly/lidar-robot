@@ -9,6 +9,7 @@ const cookies = require("./lib/cookies");
 const { openDatabase } = require("./lib/db");
 const http = require("./lib/http");
 const { createLogger, newRequestId } = require("./lib/log");
+const { loadCatalog } = require("./lib/maps");
 const passwords = require("./lib/passwords");
 const rateLimit = require("./lib/ratelimit");
 const security = require("./lib/security");
@@ -87,6 +88,20 @@ function createApp(config, options) {
 
     function allow(res, methods) {
         res.setHeader("Allow", methods.join(", "));
+    }
+
+    function requireSession(req, res, ctx) {
+        const token = cookies.parseCookies(req.headers.cookie)[cookies.SESSION_COOKIE];
+        const session = sessions.findSession(db, token);
+
+        if (!session) {
+            fail(res, ctx, 401, "authentication_required");
+            return null;
+        }
+
+        ctx.userId = session.userId;
+
+        return session;
     }
 
     function methodAllowed(req, res, methods) {
@@ -363,7 +378,33 @@ function createApp(config, options) {
         http.sendJson(res, 200, { ok: true });
     }
 
+    async function handleMaps(req, res, ctx) {
+        if (!requireSession(req, res, ctx)) {
+            return;
+        }
+
+        if (!config.mapsUpstreamOrigin) {
+            fail(res, ctx, 503, "unavailable");
+            return;
+        }
+
+        let maps;
+
+        try {
+            maps = await loadCatalog(config.mapsUpstreamOrigin);
+        } catch (error) {
+            fail(res, ctx, 503, "unavailable");
+            return;
+        }
+
+        http.sendJson(res, 200, { maps: maps });
+    }
+
     const routes = {
+        "/api/maps": {
+            methods: ["GET"],
+            handler: handleMaps
+        },
         "/api/auth/health": {
             methods: ["GET", "HEAD"],
             handler: handleHealth

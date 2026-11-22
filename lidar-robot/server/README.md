@@ -1,7 +1,7 @@
 # server/ — auth backend and web host
 
 Zero-dependency Node.js service that provides the real, server-side session
-for the LiDAR robot web UI. It serves the API (`/api/auth/*`), hosts the static
+for the LiDAR robot web UI. It serves `/api/auth/*` and the read-only `/api/maps`, hosts the static
 files from `../web/public`, and gates the protected pages server-side.
 
 - **Runtime:** Node.js **>= 22.16** (`node:sqlite` and its `backup()` API).
@@ -26,12 +26,37 @@ AUTH_PORT=8787 node server.js
 ```
 
 The first start creates `server/data/auth.db` (directory `0700`, file `0600`).
-Registration is enabled by default locally.
+Registration is enabled by default locally. Without `MAPS_UPSTREAM_ORIGIN`, the
+signed-in map selector shows a catalog error instead of demo maps.
+
+### Try the catalog without the Raspberry Pi
+
+From `lidar-robot/server`, run these in two terminals:
+
+```bash
+# Terminal 1: synthetic Node-RED response on loopback
+node test/map-upstream-fixture.js
+
+# Terminal 2: Node service with an isolated auth DB
+AUTH_PORT=8787 AUTH_DB_PATH=/tmp/lidar-dev/auth.db \
+  MAPS_UPSTREAM_ORIGIN=http://127.0.0.1:1880 node server.js
+```
+
+1. `curl -i http://127.0.0.1:8787/api/maps` returns `401` without a session.
+2. Open `http://127.0.0.1:8787/auth.html#/auth`, register a local account, and
+   select **Lab 2 / North Wing**. Click **Open in Sensor Workspace** and reload:
+   the name and base point are unchanged.
+3. Stop the fixture and reload the selector. It shows an error, not demo maps.
+   Restart the fixture and click **Retry** to restore the catalog.
+4. For the independent static demo, serve `lidar-robot/web/public` with
+   `python3 -m http.server 8080 --bind 127.0.0.1` and sign in at
+   `http://127.0.0.1:8080/auth.html#/auth` in a fresh browser profile. The four
+   bundled maps appear without a catalog API request.
 
 ## Quality gate
 
 ```bash
-npm test          # 95 tests, node:test, temp DBs (touches no real data)
+npm test          # node:test, temp DBs (touches no real data)
 npm run coverage  # same tests + 90% line / 75% branch thresholds (fails below)
 npm run check     # node --check on every source and test file
 npm run typecheck # tsc -p . (checkJs, strictNullChecks) — needs tsc installed
@@ -82,6 +107,7 @@ message instead of leaving a half-running service.
 | `AUTH_DB_PATH` | `./data/auth.db` | SQLite file, relative to `server/`. |
 | `WEB_ROOT` | `../web/public` | Static web root, relative to `server/`. |
 | `PUBLIC_ORIGIN` | empty | Empty → derived from the request `Host` (recommended on the Pi: the address can change over DHCP). Set it only for a fixed address, e.g. `http://192.168.1.22:8080`. |
+| `MAPS_UPSTREAM_ORIGIN` | empty | Optional HTTP(S) origin at `127.0.0.1` or `[::1]`, with optional port; no credentials, path, query or fragment. Example: `http://127.0.0.1:1880`. |
 | `TRUST_PROXY` | `0` | `1` only behind a trusted reverse proxy (uses `X-Forwarded-For`). |
 | `COOKIE_SECURE` | `0` | `1` only with HTTPS. |
 | `ALLOW_REGISTRATION` | `1` | `0` → `403 registration_disabled` (recommended on the Pi). |
@@ -132,6 +158,15 @@ error and in the `X-Request-Id` response header.
 | `POST` | `/api/auth/login` | `{email,password,remember}` → `200 {user,expiresAt}`. |
 | `GET`/`HEAD` | `/api/auth/session` | `{authenticated:false}` or `{authenticated:true,user,expiresAt}`. |
 | `POST` | `/api/auth/logout` | `{}` (empty body allowed) → `200 {ok:true}`; idempotent. |
+| `GET` | `/api/maps` | Requires an active session. Returns `200 {maps:[{id,map_name,map_file,home_pose:{x,y,theta}}]}` (including an empty list), `401 authentication_required` or `503 unavailable`. |
+
+For `/api/maps`, the Node service reads the raw Node-RED list at the configured
+origin. It forwards no incoming cookies, headers or query, and follows no
+redirects. The entire upstream request has a 2 s deadline and a 256 KiB
+response limit. Only the filename is returned, not an internal path or link.
+IDs are SHA-256 hashes of the exact name with a `catalog-` prefix; duplicate
+names are a source error. The deployed response and loopback access on the Pi
+have not been verified.
 
 Validation messages match the frontend: name 2–80 characters, email pattern and
 max 254 characters, password 12–1024 with a number and a non-alphanumeric,

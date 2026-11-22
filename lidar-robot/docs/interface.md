@@ -14,7 +14,7 @@ nézeteltérések helye, nem a tervek gyűjteménye.
 | :-- | :-- | :-- | :-- |
 | rosbridge WebSocket | `ws://<PI_IP>:9090` | web UI (`ROSLIB.Ros`), Node-RED (`websocket-client`) | ✅ |
 | foxglove_bridge | `ws://<PI_IP>:8765` | fejlesztői 3D diagnosztika (Foxglove Studio) | ✅ |
-| Node-RED HTTP API | `http://<PI_IP>:1880/api/…` | jövőbeli web UI (térkép/`go-home`) | ✅ (flow-ban) |
+| Node-RED HTTP API | `http://<PI_IP>:1880/api/…` | a Node szolgáltatás (csak a térképlistához, helyi loopbacken) | ✅ (flow-ban; a Pi-n ellenőrizendő) |
 | Auth + statikus UI | `http://<PI_IP>:8080` | böngésző | ✅ |
 
 - `ROS_DOMAIN_ID=10` — minden ROS 2 node és a bridge ezen a domainen fut.
@@ -39,23 +39,23 @@ implementált viselkedés. Amíg nincs kód, addig ne hivatkozz rájuk úgy, min
 
 ## 3. Térkép adatszerkezet
 
-A kanonikus alak (a `robot/data/robot.db` `maps` táblája és a UI között):
+A Node szolgáltatás normalizált `GET /api/maps` válasza `{ "maps": [...] }`.
+Egy bejegyzés alakja:
 
 ```json
 {
+  "id": "catalog-<a név SHA-256 hash-e>",
   "map_name": "labda",
   "map_file": "labda.yaml",
   "home_pose": { "x": 0.0, "y": 0.0, "theta": 0.0 }
 }
 ```
 
-SQLite leképezés (`maps` tábla): `map_name`, `map_file`, `home_x`, `home_y`,
-`home_theta`, `is_active`. A UI oldalon a kiválasztott térkép a
-`lidar.map` kulcsban él (`localStorage`, `{ id, name, at }`) — ez **kliens-oldali**
-állapot, nem a robot állapota. Ezt a kulcsot a térképválasztó főképernyő mellett a
-`workspace.html` page-context sávja is olvassa (`web/public/src/map-storage.js`,
-`workspace-map.js`), de csak megjelenítésre. A robot-oldali `maps` táblával való
-összekötés továbbra sem történik meg (`web/public/src/maps-data.js` statikus adat).
+A `map_file` csak fájlnév, nem elérési út vagy letöltési URL. Az `id` a pontos
+`map_name` értékéből képződik; az ismétlődő név forráshiba, az átnevezés új
+azonosítót eredményez. A `lidar.map` (`localStorage`, `{ id, name, at }`) csak
+böngészőoldali választás, nem jogosultság és nem robotállapot. A Workspace frissítéskor
+az aktuális katalógusból oldja fel az azonosítót; hiányzó térkép helyett nem választ másikat.
 
 ## 4. Node-RED HTTP API
 
@@ -63,19 +63,25 @@ A flow-k (`robot/nodered/flows.json`, 20 node, 2 tab) ezt a két végpontot adj�
 
 | Végpont | Metódus | Mit csinál |
 | :-- | :-- | :-- |
-| `/api/maps` | GET | `SELECT maps & logs` a `robot.db`-ből, JSON válasz |
+| `/api/maps` | GET | `SELECT * FROM maps;` a `robot.db`-ből, nyers JSON tömb (`map_name`, `map_file`, `home_x`, `home_y`, `home_theta`, `is_active`, esetleges további oszlopok) |
 | `/api/go-home` | POST | aktív térkép bázispontját lekéri, `/goal_pose`-t publikál a rosbridge-en, `system_logs`-ba ír |
 
 ```bash
 curl -s http://<PI_IP>:1880/api/maps | head
-curl -s -X POST http://<PI_IP>:1880/api/go-home
 ```
 
 Korlát: a Node-RED `http in` node-oknak **nincs** auth-juk és nincs origin-ellenőrzésük,
-ezért ezeket csak a helyi hálózatról szabad elérni. Ha a web UI elkezdi használni,
-az auth service-en keresztül kell proxyzni, nem közvetlenül hívni.
+ezért ezeket csak a helyi hálózatról szabad elérni. A böngésző nem hívja őket közvetlenül.
 
-## 5. Auth / session API
+## 5. Node térképkatalógus és Auth / session API
+
+A böngésző a saját originjén hívja a Node `GET /api/maps` végpontját. A Node
+érvényes HttpOnly session után olvassa a Node-RED listáját a `MAPS_UPSTREAM_ORIGIN`
+beállítás szerinti loopback originen, és csak a 3. szakasz mezőit adja vissza.
+`200` az üres lista is; `401` az érvénytelen vagy lejárt session; `503` a hiányzó
+beállítás, a forráshiba vagy a hibás adat. Nincs átirányítás-követés, robotparancs
+vagy fájlkiszolgálás. A Pi-n a tényleges soralak, az egyedi nevek és a helyi
+elérhetőség még ellenőrizendők. A helyi próba leírása: [server/README.md](../server/README.md).
 
 A web UI bejelentkezési felülete a Node auth service-t használja. A részletes
 API (`/api/auth/health`, `/register`, `/login`, `/session`, `/logout`), a

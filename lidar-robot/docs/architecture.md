@@ -53,7 +53,13 @@ külön jelöli, ami még csak terv.
 3. **Élő LiDAR:** `workspace.html` → `ROSLIB.Ros('ws://<host>:9090')` → `/scan`
    (`sensor_msgs/msg/LaserScan`) → canvas. Bridge nélkül a UI "LIVE OFFLINE" és
    minta-scan-t rajzol.
-4. **Go Home (részben kész):** böngésző → Node-RED `POST /api/go-home` → `SELECT` az
+4. **Térképkatalógus:** térképválasztó és Workspace → same-origin `GET /api/maps`
+   → Node session-ellenőrzés → Node-RED `GET /api/maps` a beállított loopback
+   originen → `SELECT * FROM maps;`. A Node csak a név, fájlnév, bázispont és
+   névből képzett azonosító mezőket adja vissza. A böngésző nem éri el közvetlenül
+   a `:1880`-as portot. A kapcsolatot helyi próbaszerverrel ellenőriztük; a Pi-n
+   a valódi soralak, névegyediség és loopback-elérés még ellenőrizendő.
+5. **Go Home (részben kész):** böngésző → Node-RED `POST /api/go-home` → `SELECT` az
    aktív térkép bázispontjára → `/goal_pose` publikálás a rosbridge-en → `system_logs`
    bejegyzés. A Nav2 oldal (tényleges navigáció) ⬜.
 
@@ -74,7 +80,7 @@ Mindkettő `.gitignore`-olt (`**/data/*.db*`); a `-wal`/`-shm` fájlok hiánya n
 | Auth API (register/login/session/logout, rate limit, CSRF origin check) | ✅ |
 | Admin CLI (add/list/passwd/remove/backup) | ✅ |
 | Deploy: systemd unit, env example, users wrapper | ✅ (Pi-n még nem verifikálva élesben) |
-| Térképválasztó UI + workspace map context | ✅ statikus demo (`maps-data.js`), robot-adat nélkül |
+| Térképválasztó UI + workspace map context | ✅ sessionvédett katalógus és külön statikus demó (`maps-data.js`); a Pi-integráció még ellenőrizendő |
 | LiDAR driver + rosbridge + foxglove | ✅ launch fájl kész |
 | Node-RED flow-k (`/api/maps`, `/api/go-home`) | ✅ fájlban; Pi-n futás verifikálandó |
 | Motor driver, enkóder/IMU fúzió (`/odom`) | ⬜ |

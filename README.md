@@ -90,7 +90,7 @@ The entire software stack—including the ROS 2 backend, Node-RED automation eng
 - No-go zone editor (publishing keepout masks) — planned
 - Live `/scan` processing and rendering — implemented
 - "Go Home" — partially: the Node-RED flow builds `/goal_pose`, Nav2 execution is not wired yet
-- Map switching interface — implemented as a static demo over `maps-data.js`
+- Map selector — read-only catalog in server mode, bundled sample maps in static demo mode
 
 **5. Database Diagram**
 
@@ -162,7 +162,7 @@ lidar_project/lidar-robot/          # git root — this README lives here
     │   ├── lib/                     # config, db, users, passwords, sessions, cookies,
     │   │                            # validate, ratelimit, security, static, http, log
     │   ├── bin/users.js             # admin CLI (add, list, passwd, remove, backup)
-    │   ├── test/                    # node:test suite (95 tests)
+    │   ├── test/                    # node:test suite and local catalog fixture
     │   ├── tsconfig.json            # checkJs type checking, no dependencies
     │   ├── package.json
     │   └── README.md
@@ -235,21 +235,28 @@ Details, routes, storage schema and asset regeneration:
 
 After sign-in the web UI opens the **Map selection** screen at the site root
 (`web/public/index.html`): a library of saved maps plus a detail panel for the
-selected one. It is a static demo over `src/maps-data.js`; nothing is read from
-the robot yet.
+selected one. In server mode the UI reads `GET /api/maps` through the same-origin
+Node service, which checks the session and reads metadata from the configured
+loopback Node-RED origin. This was tested with a local fixture; the Pi integration
+has not yet been verified. See the [local catalog walkthrough](lidar-robot/server/README.md#try-the-catalog-without-the-raspberry-pi).
 
 | Piece | Where |
 | :--- | :--- |
 | Screen markup + session guard | `web/public/index.html` |
-| Library data (Figma geometry + metadata) | `web/public/src/maps-data.js` |
+| Shared catalog loader | `web/public/src/map-library.js` |
+| Static demo data (Figma geometry + metadata) | `web/public/src/maps-data.js` |
 | Rendering, selection, search, sort, filters | `web/public/src/maps.js` |
 | Screen styles (reuses `style.css` tokens) | `web/public/src/maps.css` |
 | Figma icons | `web/public/assets/icons/*.svg` |
 
 - **Selection:** stored as `lidar.map` (`{ id, name, at }`) in `localStorage`;
-  `Open in Sensor Workspace` navigates to `workspace.html`.
-- **Filtering:** live search on name/ID, `All maps` / `Recent`, sort by last
-  updated / name / area, grid and compact list view.
+  `Open in Sensor Workspace` navigates to `workspace.html` after a successful save.
+  The Workspace resolves the selection from the current catalog again on refresh.
+- **Server catalog:** search by name or filename, sorted by name, with no simulated
+  preview or silent demo fallback on failure. Opening it does not load map files
+  or change the robot's active map.
+- **Static demo:** search by name/ID, `All maps` / `Recent`, sort by last updated,
+  name or area, grid and compact list view.
 - **Figma:** `LiDAR · Map selection` frame `43:4131` (1440 × 1000).
 
 Plan and measurements: [`lidar-robot/docs/map-selection-plan.md`](lidar-robot/docs/map-selection-plan.md).

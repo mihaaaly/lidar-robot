@@ -126,12 +126,12 @@
                 <span class="topic mono">/scan</span>
             </div>
             <div class="workspace-meta">
-                <div class="workspace-map" id="workspace-map" role="group" aria-label="Selected map" data-state="empty">
+                <div class="workspace-map" id="workspace-map" role="group" aria-label="Selected map" aria-live="polite" aria-atomic="true" data-state="loading">
                     <img class="workspace-map-icon" src="assets/icons/map.svg" alt="" width="14" height="14">
-                    <span class="workspace-map-name" id="workspace-map-name">No map selected</span>
+                    <span class="workspace-map-name" id="workspace-map-name">Loading maps…</span>
                     <span class="workspace-map-id mono" id="workspace-map-id"></span>
                     <span class="workspace-map-facts mono" id="workspace-map-facts"></span>
-                    <a class="workspace-map-link" id="workspace-map-link" href="./">Choose map</a>
+                    <a class="workspace-map-link" id="workspace-map-link" href="./" hidden>Choose map</a>
                 </div>
                 <div class="data-source">
                     <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
@@ -280,6 +280,7 @@
     <script src="src/app.js"></script>
     <script src="src/maps-data.js"></script>
     <script src="src/map-storage.js"></script>
+    <script src="src/map-library.js"></script>
     <script src="src/workspace-map.js"></script>
 </body>
 </html>

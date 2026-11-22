@@ -115,6 +115,18 @@ function parseOrigin(value) {
     return url.origin;
 }
 
+/* The map catalog upstream must use an HTTP(S) origin on an IPv4 or IPv6
+   loopback literal, without relying on DNS resolution. */
+const LOOPBACK_ORIGIN = /^https?:\/\/(?:127\.0\.0\.1|\[::1\])(?::[0-9]+)?\/?$/;
+
+function parseLoopbackOrigin(value) {
+    if (!LOOPBACK_ORIGIN.test(value)) {
+        return null;
+    }
+
+    return parseOrigin(value);
+}
+
 function loadConfig(env) {
     const source = env || process.env;
     const errors = [];
@@ -156,6 +168,13 @@ function loadConfig(env) {
         errors.push(
             `PUBLIC_ORIGIN must be a valid origin without path, query or hash (got "${rawOrigin}").`
         );
+    }
+
+    const rawMapsOrigin = envValue(source, "MAPS_UPSTREAM_ORIGIN", "");
+    const mapsUpstreamOrigin = rawMapsOrigin ? parseLoopbackOrigin(rawMapsOrigin) : "";
+
+    if (rawMapsOrigin && !mapsUpstreamOrigin) {
+        errors.push("MAPS_UPSTREAM_ORIGIN must be an HTTP(S) origin at 127.0.0.1 or [::1], without credentials, path, query or fragment.");
     }
 
     const trustProxy = parseFlag(source, "TRUST_PROXY", 0, errors);
@@ -203,6 +222,7 @@ function loadConfig(env) {
         dbPath: dbPath,
         webRoot: webRoot,
         publicOrigin: publicOrigin,
+        mapsUpstreamOrigin: mapsUpstreamOrigin || "",
         trustProxy: trustProxy === 1,
         cookieSecure: cookieSecure === 1,
         allowRegistration: allowRegistration === 1,

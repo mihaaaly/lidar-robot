@@ -17,6 +17,7 @@ const ERROR_MESSAGES = {
     invalid_json: "The request body is not valid JSON.",
     bad_request: "The request could not be processed.",
     invalid_credentials: "Invalid email or password.",
+    authentication_required: "Sign in to access the map catalog.",
     registration_disabled: "Registration is disabled on this robot.",
     forbidden_origin: "Request origin is not allowed.",
     not_found: "Not found.",
