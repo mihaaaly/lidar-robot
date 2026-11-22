@@ -6,32 +6,15 @@ külön jelöli, ami még csak terv.
 
 ## 1. Rétegek és processzek
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Kliens (böngésző)                                                   │
-│   :8080  auth.html → index.html (térképválasztás) → workspace.html  │
-└───────────────┬──────────────────────────┬──────────────────────────┘
-                │ HTTP (session cookie)    │ WebSocket
-                ▼                          ▼
-┌───────────────────────────────┐  ┌──────────────────────────────────┐
-│ lidar-auth.service (Node)     │  │ rosbridge_websocket  :9090       │
-│   statikus web root + gate    │  │ foxglove_bridge      :8765       │
-│   /api/auth/* (session, DB)   │  └───────────────┬──────────────────┘
-└───────────────┬───────────────┘                  │ ROS 2 (domain 10)
-                │                                  ▼
-                │                        ┌──────────────────────────┐
-                │                        │ ROS 2 node-ok            │
-                │                        │  rplidar driver → /scan  │
-                │                        │  (motor/EKF/SLAM/Nav2 ⬜)│
-                │                        └───────────────┬──────────┘
-                │                                        │
-                ▼                                        │
-┌───────────────────────────────┐              ┌──────────┴───────────┐
-│ server/data/auth.db           │              │ Node-RED  :1880      │
-│   users, sessions (schema v1) │              │  websocket-client ───┘
-└───────────────────────────────┘              │  sqlite robot.db     │
-                                               │  http in /api/*      │
-                                               └──────────────────────┘
+```text
+Böngésző
+  └─ :8080  lidar-auth.service (Node; session + auth.db, web/public)
+       ├─ /api/workspace/* → 127.0.0.1:19190  lidar-workspace-preview
+       │                      └─ ROS 2 · domain 78 · álló robotos módok
+       └─ /api/maps → 127.0.0.1:1880  Node-RED → robot.db
+
+Külön, régi bringup (nem fut a preview-val együtt)
+  └─ ROS 2 · domain 10 → rosbridge :9090 (Node-RED), Foxglove :8765
 ```
 
 | Process | systemd unit | Port | Kiindulási fájl |
@@ -39,6 +22,7 @@ külön jelöli, ami még csak terv.
 | ROS 2 bringup (rplidar + bridge-ek) | `robot-bringup.service` | 9090, 8765 | `robot/launch/robot_bringup.launch.py` |
 | Node-RED | `nodered.service` | 1880 | `robot/nodered/flows.json` |
 | Auth + statikus kiszolgáló | `lidar-auth.service` | 8080 (Pi), 8787 (lokális) | `server/server.js` |
+| Álló robotos előnézet | `lidar-workspace-preview.service` | 19190 (csak loopback) | `robot/preview/` |
 | Statikus demo (fallback) | `webui.service` | 8080 | `python3 -m http.server` — **nem futhat** a `lidar-auth` mellett |
 | Nginx (opcionális) | `nginx.service` | 80 | reverse proxy → `127.0.0.1:8787`, **soha** nem szolgálja ki közvetlenül a `web/public`-ot |
 
@@ -50,18 +34,21 @@ külön jelöli, ami még csak terv.
 2. **Oldalkiszolgálás:** böngésző → `GET /` → a Node service ellenőrzi a sessiont;
    érvénytelen → `302 /auth.html#/auth`. A statikus fájlok ugyanebből a processzből
    jönnek, ezért a kapu nem kerülhető meg egy másik porton.
-3. **Élő LiDAR:** `workspace.html` → `ROSLIB.Ros('ws://<host>:9090')` → `/scan`
-   (`sensor_msgs/msg/LaserScan`) → canvas. Bridge nélkül a UI "LIVE OFFLINE" és
-   minta-scan-t rajzol.
+3. **Élő Workspace:** `workspace.html` → sessionvédett same-origin
+   `/api/workspace/telemetry` → Node → loopback előnézeti szolgáltatás (`:19190`)
+   → helyi ROS 2 domain (`78` a szolgáltatásban). A radar és a térkép közös élő adatot használ;
+   ha az előnézet nem érhető el, nincs demóadatra visszaváltás.
 4. **Térképkatalógus:** térképválasztó és Workspace → same-origin `GET /api/maps`
    → Node session-ellenőrzés → Node-RED `GET /api/maps` a beállított loopback
    originen → `SELECT * FROM maps;`. A Node csak a név, fájlnév, bázispont és
    névből képzett azonosító mezőket adja vissza. A böngésző nem éri el közvetlenül
    a `:1880`-as portot. A kapcsolatot helyi próbaszerverrel ellenőriztük; a Pi-n
    a valódi soralak, névegyediség és loopback-elérés még ellenőrizendő.
-5. **Go Home (részben kész):** böngésző → Node-RED `POST /api/go-home` → `SELECT` az
-   aktív térkép bázispontjára → `/goal_pose` publikálás a rosbridge-en → `system_logs`
-   bejegyzés. A Nav2 oldal (tényleges navigáció) ⬜.
+5. **Álló robotos útvonaltervezés:** a Workspace a mentett térképen egy
+   `ComputePathToPose` kérés eredményét mutatja. Az élő SLAM és a mentett térképes
+   tervező nem fut egyszerre. A Workspace nem vezérel motort, nem indít
+   útvonalkövetést, és nem használja a régi Node-RED `POST /api/go-home`-ot.
+   Lásd [Workspace](workspace-live.md).
 
 ## 3. Tárolás
 
@@ -83,8 +70,8 @@ Mindkettő `.gitignore`-olt (`**/data/*.db*`); a `-wal`/`-shm` fájlok hiánya n
 | Térképválasztó UI + workspace map context | ✅ sessionvédett katalógus és külön statikus demó (`maps-data.js`); a Pi-integráció még ellenőrizendő |
 | LiDAR driver + rosbridge + foxglove | ✅ launch fájl kész |
 | Node-RED flow-k (`/api/maps`, `/api/go-home`) | ✅ fájlban; Pi-n futás verifikálandó |
-| Motor driver, enkóder/IMU fúzió (`/odom`) | ⬜ |
-| SLAM (`/map`), Nav2, keepout editor, akkumulátor | ⬜ |
+| Álló robotos Workspace | A Pi webes előnézetében a Mapping és az élő szenzoradatok ellenőrizve; az integrált webes útvonaltervezés még ellenőrizendő |
+| Keepout editor, akkumulátor | ⬜ |
 
 ## 5. Ismert korlátok (tudatos döntések)
 

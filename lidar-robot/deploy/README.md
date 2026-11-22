@@ -9,7 +9,7 @@ Előfeltételek (egyszer kell telepíteni):
 - ROS 2 (Humble vagy Jazzy) + `rplidar_ros`, `rosbridge_server` (rosbridge_suite), `foxglove_bridge`
 - Node-RED + `node-red-contrib-sqlitedb` bővítmény
 - Node.js **>= 22.16** az auth service-hez (NodeSource Node 22 LTS)
-- Python 3 (csak a statikus demó fallbackhoz)
+- Python 3 (a statikus demóhoz vagy a Jazzy álló robotos előnézethez)
 
 ---
 
@@ -165,6 +165,60 @@ Ellenőrzés:
 
     ros2 topic list          # /scan latszania kell
     ros2 topic echo /scan --once
+
+---
+
+## 3.5. Álló robotos Workspace a Pi webszerverén
+
+Az előnézet és a motoros bringup ne fusson együtt. A preview unit ütközést
+jelöl a `robot-bringup.service` és a `lidar-robot.service` unitokkal; kézzel
+indított ROS-folyamatokat ez nem kezel, azokat külön le kell állítani. A preview
+nem indít rosbridge-et, Foxglove-ot, motorvezérlőt vagy útvonalkövetőt.
+
+1. Mentés után együtt telepítsd az új `web/public/` és `server/` kódot, valamint
+   a `robot/preview/` modult. **Ne másold át és ne cseréld le** a futó SQLite
+   adatbázist, a `/etc/lidar-auth.env`-et vagy a Pi meglévő ROS-konfigurációját.
+2. A unit a Pi Jazzy és `rf2o` overlay telepítésére, valamint a `robot/config/`
+   alatt lévő `ekf.yaml`, `mapper_params_online_async.yaml`, `nav2_params.yaml`
+   fájlokra és a `robot/src/mpu6050_node.py`-ra épít. Ellenőrizd a unitban a
+   `/dev/serial/by-id/…` útvonalat. A mentett térkép YAML és a hozzá tartozó PGM
+   kerüljön külön `robot/maps/stationary-preview/` mappába, egymás mellé;
+   a YAML legyen `map.yaml`, és az `image` mező relatív fájlnevet adjon meg.
+3. Indítsd az előnézetet kézzel (a unit nincs automatikus indulásra felvéve):
+
+   ```bash
+   sudo install -m 644 deploy/systemd/lidar-workspace-preview.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl start lidar-workspace-preview.service
+   curl --fail --retry 5 --retry-connrefused http://127.0.0.1:19190/telemetry
+   ```
+
+   A preview kezdetben `idle`. A `19190` csak loopbacken figyel; nem kell és
+   nem szabad LAN-ra kitenni. A unit `--ros-domain-id 78` kapcsolója külön,
+   helyi ROS 2 domaint választ. A `--loopback-udp` a csomagban lévő
+   `robot/preview/fastdds-loopback.xml` profilt állítja be: a ROS-forgalom csak
+   a `127.0.0.1` címen megy, és nem függ a bejelentkezés végén törölhető Fast DDS
+   megosztott memóriától. A `python3 -m preview` alapértelmezett domainje `77`.
+4. Add hozzá a **meglévő** `/etc/lidar-auth.env`-hez a
+   `WORKSPACE_PREVIEW_ORIGIN=http://127.0.0.1:19190` sort, majd futtasd:
+
+   ```bash
+   sudo systemctl restart lidar-auth.service
+   ```
+
+   A meglévő webcímen és fiókkal ellenőrizd a
+   [Mapping / Radar / Route planning folyamatot](../docs/workspace-live.md#használat).
+   A próba után kattints a **Sensors off** gombra, és ellenőrizd a preview
+   unit naplóját: `journalctl -u lidar-workspace-preview.service -n 80`.
+   Ha nem indul el egy mód, a naplóban a hiányzó ROS-témák mellett látszik,
+   hány kiadót észlelt az előnézet. A ROS végrehajtószál váratlan hibája
+   külön naplóbejegyzést kap.
+
+**Visszaállítás:** állítsd le a `lidar-workspace-preview.service`-t. Távolítsd
+el a hozzáadott `WORKSPACE_PREVIEW_ORIGIN` sort, állítsd vissza a mentett
+web/backend kódot, és indítsd újra a `lidar-auth.service`-t. Ehhez az auth DB-t
+nem kell visszaállítani vagy másolni. Ne indíts motoros bringupot a rövid
+betápkábellel végzett próba részeként.
 
 ---
 

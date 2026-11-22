@@ -12,30 +12,38 @@ nézeteltérések helye, nem a tervek gyűjteménye.
 
 | Csatorna | Cím | Ki használja | Státusz |
 | :-- | :-- | :-- | :-- |
-| rosbridge WebSocket | `ws://<PI_IP>:9090` | web UI (`ROSLIB.Ros`), Node-RED (`websocket-client`) | ✅ |
+| Workspace preview HTTP | `http://127.0.0.1:19190` | Node service; nem LAN-végpont | ✅ (külön telepítendő) |
+| rosbridge WebSocket | `ws://<PI_IP>:9090` | régi bringup és Node-RED (`websocket-client`) | ✅ (nem kell a Workspace-hez) |
 | foxglove_bridge | `ws://<PI_IP>:8765` | fejlesztői 3D diagnosztika (Foxglove Studio) | ✅ |
 | Node-RED HTTP API | `http://<PI_IP>:1880/api/…` | a Node szolgáltatás (csak a térképlistához, helyi loopbacken) | ✅ (flow-ban; a Pi-n ellenőrizendő) |
 | Auth + statikus UI | `http://<PI_IP>:8080` | böngésző | ✅ |
 
-- `ROS_DOMAIN_ID=10` — minden ROS 2 node és a bridge ezen a domainen fut.
-- A frontend a hostnevet a böngésző címéből veszi, tehát a Pi IP-je nem beégetett:
-  `ws://${window.location.hostname}:9090`.
-- A `:9090`, `:1880` és `:8765` portok **nincsenek hitelesítve** — trusted LAN
-  feltételezés. Ez tudatos, scope-on kívüli döntés (lásd `docs/auth.md`).
+- A Workspace nem kapcsolódik sem a `:9090`-hez, sem a `:1880`-hoz.
+  A böngésző csak sessionvédett same-origin HTTP-kéréseket küld, a Node service
+  a `WORKSPACE_PREVIEW_ORIGIN` loopback címén továbbítja azokat.
+- A preview szolgáltatás ROS-gráfja a `78`-as domainen fut, csak loopback UDP-n
+  (a külön indított CLI alapértelmezett domainje `77`). A régi bringup domainje
+  `10`; a `:9090`, `:1880` és `:8765` port hitelesítés nélküli (trusted LAN).
 
-## 2. ROS 2 topicok
+## 2. Workspace előnézeti API és ROS 2
 
-| Topic | Típus | Irány | Státusz | Hol |
-| :-- | :-- | :-- | :-- | :-- |
-| `/scan` | `sensor_msgs/msg/LaserScan` | robot → web | ✅ | `web/public/src/app.js` (sub), `robot/launch/robot_bringup.launch.py` (rplidar) |
-| `/goal_pose` | `geometry_msgs/msg/PoseStamped` | Node-RED → Nav2 | 🟡 | `robot/nodered/flows.json` (üzenetépítés kész, Nav2 nincs) |
-| `/map` | `nav_msgs/msg/OccupancyGrid` | robot → web | ⬜ | — |
-| `/odom` | `nav_msgs/msg/Odometry` | robot → web | ⬜ | — |
-| `/keepout_mask` | `nav_msgs/msg/OccupancyGrid` | web → Nav2 | ⬜ | — |
-| `/battery_state` | `sensor_msgs/msg/BatteryState` | robot → web | ⬜ | — |
+| Végpont | Bemenet | Eredmény |
+| :-- | :-- | :-- |
+| `GET /api/workspace/telemetry` | opcionális `?after=N&epoch=ID` | `{configured:true,epoch,revision,mode,state,messages:[{topic,msg}]}`; unkonfigurált szervernél `{configured:false}` |
+| `POST /api/workspace/mode` | `{mode}` értéke `idle`, `mapping` vagy `planning` | az elfogadott `{mode}`; az indulás állapota a telemetriában |
+| `POST /api/workspace/plan` | `{"x":…,"y":…}` méter a `map` keretben | `{path:…}` (`nav_msgs/msg/Path`), csak kész tervezővel |
 
-A `⬜` sorok típusai a `README.md` 5.1 szakaszából származó **terv**, nem
-implementált viselkedés. Amíg nincs kód, addig ne hivatkozz rájuk úgy, mintha lenne.
+Az `epoch` a robot üzemmódjának adatsorozatát azonosítja; váltáskor a kliens
+eldobja a régi térképet és útvonalat. A `state` értékei `idle`, `starting`,
+`ready`, `error`. A telemetria szűrt ROS-üzenetei: `/scan`, `/map`,
+`/odom`, `/imu/data_raw`, `/amcl_pose`, `/tf`, `/tf_static`.
+
+A POST végpontok JSON-t és same-origint kérnek. Lejárt session: `401`; nem kész
+tervező vagy műveleti ütközés: `409`; elutasított cél/útvonal: `422`; belső
+forráshiba: `503`. A tervező a Nav2 `/compute_path_to_pose` actiont használja,
+nem `/navigate_to_pose`-t. Nincs Workspace `/cmd_vel`, `/goal_pose` vagy
+mozgás végpont. A `/keepout_mask` és `/battery_state` továbbra sem része.
+Részletek és próba: [Workspace](workspace-live.md).
 
 ## 3. Térkép adatszerkezet
 
@@ -100,10 +108,10 @@ ez szándékos biztonsági döntés.
 ros2 topic list
 ros2 topic echo /scan --once | head -5
 
-# rosbridge elérhető-e (böngésző konzolból is)
-curl -s -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
-  -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: x3JJHMbDL1EzLkh9GBhXDw==" \
-  http://<PI_IP>:9090/ | head -3
+# álló robotos előnézet a Pi-n (belső port)
+curl --fail http://127.0.0.1:19190/telemetry
+# külső API bejelentkezés nélkül: 401
+curl -i http://<PI_IP>:8080/api/workspace/telemetry
 
 # Node-RED API
 curl -s http://<PI_IP>:1880/api/maps

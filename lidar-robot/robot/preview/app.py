@@ -1,0 +1,165 @@
+"""Entry point: ``python3 -m preview --serial ... --map-yaml ...``.
+
+Configuration is command line only (the operator knows the deployment), and the
+only paths that reach a child process are these four flags - never anything from
+a request.  ``--help`` works without ROS: every ROS import in this package is
+lazy.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import re
+import signal
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import modes
+from .api import Api, Server
+from .ros import Ros, RosUnavailable
+from .telemetry import Telemetry
+
+DEFAULT_PORT = 19190
+DEFAULT_DOMAIN_ID = 77
+_SERIAL = re.compile(r"^/dev/[A-Za-z0-9._+/-]{1,120}$")
+_YAML = (".yaml", ".yml")
+LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
+
+
+@dataclass(frozen=True)
+class Config:
+    robot_root: Path
+    map_yaml: Path | None = None
+    serial: str | None = None
+    port: int = DEFAULT_PORT
+    domain_id: int = DEFAULT_DOMAIN_ID
+    loopback_udp: bool = False
+    start_timeout: float = 30.0
+    #: The proxy gives up at 12 s, so the planner call must answer before that.
+    plan_timeout: float = 11.0
+    stop_timeout: float = 6.0
+
+    @property
+    def ekf_params(self) -> Path:
+        return self.robot_root / "config" / "ekf.yaml"
+
+    @property
+    def slam_params(self) -> Path:
+        return self.robot_root / "config" / "mapper_params_online_async.yaml"
+
+    @property
+    def nav2_params(self) -> Path:
+        return self.robot_root / "config" / "nav2_params.yaml"
+
+    @property
+    def imu_node(self) -> Path:
+        return self.robot_root / "src" / "mpu6050_node.py"
+
+
+def parse_args(argv: list[str] | None = None) -> Config:
+    parser = argparse.ArgumentParser(
+        prog="python3 -m preview",
+        description=(
+            "Isolated stationary Workspace preview: loopback telemetry snapshot and a "
+            "Nav2 path preview. Never publishes velocity or drives motors."
+        ),
+    )
+    parser.add_argument("--robot-root", default=None,
+                        help="deployment root holding config/ and src/ "
+                             "(default: the current directory, like `cd <robot-root>`)")
+    parser.add_argument("--map-yaml", default=None,
+                        help="saved map for map_server (required for planning)")
+    parser.add_argument("--serial", default=None,
+                        help="RPLidar device, e.g. /dev/serial/by-id/usb-...-if00-port0")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT,
+                        help="loopback HTTP port (default: %(default)s)")
+    parser.add_argument("--ros-domain-id", type=int, choices=(DEFAULT_DOMAIN_ID, 78),
+                        default=DEFAULT_DOMAIN_ID, help="dedicated local ROS domain (default: %(default)s)")
+    parser.add_argument("--loopback-udp", action="store_true",
+                        help="use the bundled Fast DDS loopback-only UDP profile")
+    args = parser.parse_args(argv)
+
+    root = Path(args.robot_root or Path.cwd()).expanduser()
+    if not root.is_absolute():
+        root = (Path.cwd() / root).resolve()
+    if not root.is_dir():
+        parser.error(f"--robot-root is not a directory: {root}")
+    if args.serial is not None and not _SERIAL.match(args.serial):
+        parser.error("--serial must be an absolute /dev/ device path")
+    map_yaml = None
+    if args.map_yaml is not None:
+        map_yaml = Path(args.map_yaml).expanduser()
+        if not map_yaml.is_absolute():
+            map_yaml = (root / map_yaml).resolve()
+        if map_yaml.suffix.lower() not in _YAML or not map_yaml.is_file():
+            parser.error(f"--map-yaml must be an existing .yaml/.yml file: {map_yaml}")
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be 1..65535")
+    return Config(robot_root=root, map_yaml=map_yaml, serial=args.serial,
+                  port=args.port, domain_id=args.ros_domain_id, loopback_udp=args.loopback_udp)
+
+
+def build(config: Config, spawnfn=None, log: logging.Logger | None = None):
+    """Wire store, ROS adapter, supervisor and API (one runtime each)."""
+
+    log = log or logging.getLogger("preview")
+    telemetry = Telemetry()
+    ros = Ros(telemetry)
+    try:
+        ros.start(config.domain_id)
+    except RosUnavailable as exc:
+        log.warning("ROS is unavailable (%s); telemetry stays empty", exc)
+        ros.stop()
+        ros = None
+    supervisor = modes.Supervisor(
+        config, telemetry, ros, spawnfn=spawnfn or modes.spawn, log=logging.getLogger("preview.modes")
+    )
+    api = Api(config, telemetry, supervisor, ros, log=logging.getLogger("preview.api"))
+    return api, supervisor, ros
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+    log = logging.getLogger("preview")
+    config = parse_args(argv)
+
+    # The preview owns a dedicated domain and keeps discovery on loopback; the
+    # same environment is handed to every child (see modes.child_env).
+    try:
+        ros_env = modes.child_env(config)
+    except modes.ModeError as exc:
+        log.error("%s", exc)
+        return 1
+    names = ("ROS_DOMAIN_ID", "ROS_AUTOMATIC_DISCOVERY_RANGE", "ROS_LOCALHOST_ONLY", "ROS_STATIC_PEERS")
+    if config.loopback_udp:
+        names += ("RMW_IMPLEMENTATION", "FASTRTPS_DEFAULT_PROFILES_FILE", "FASTDDS_BUILTIN_TRANSPORTS")
+    for name in names:
+        if name in ros_env:
+            os.environ[name] = ros_env[name]
+        else:
+            os.environ.pop(name, None)
+
+    api, supervisor, ros = build(config, log=log)
+    server = Server(api, config.port)
+
+    def handle_signal(signum, _frame):  # pragma: no cover - signal path
+        log.info("received signal %s; shutting down", signum)
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, handle_signal)
+
+    log.info("preview on http://127.0.0.1:%d (root=%s, map=%s, serial=%s)",
+             config.port, config.robot_root, config.map_yaml or "-", config.serial or "-")
+    try:
+        server.serve_forever(poll_interval=0.2)
+    finally:
+        supervisor.close()
+        server.server_close()
+        if ros is not None:
+            ros.stop()
+        log.info("preview stopped")
+    return 0

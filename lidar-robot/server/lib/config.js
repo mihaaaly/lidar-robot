@@ -115,8 +115,9 @@ function parseOrigin(value) {
     return url.origin;
 }
 
-/* The map catalog upstream must use an HTTP(S) origin on an IPv4 or IPv6
-   loopback literal, without relying on DNS resolution. */
+/* Loopback-only upstreams (map catalog, workspace preview) must be an
+   HTTP(S) origin on the IPv4 or IPv6 loopback literal. Hostnames such as
+   localhost are rejected so DNS never decides where a robot command goes. */
 const LOOPBACK_ORIGIN = /^https?:\/\/(?:127\.0\.0\.1|\[::1\])(?::[0-9]+)?\/?$/;
 
 function parseLoopbackOrigin(value) {
@@ -177,6 +178,13 @@ function loadConfig(env) {
         errors.push("MAPS_UPSTREAM_ORIGIN must be an HTTP(S) origin at 127.0.0.1 or [::1], without credentials, path, query or fragment.");
     }
 
+    const rawWorkspaceOrigin = envValue(source, "WORKSPACE_PREVIEW_ORIGIN", "");
+    const workspacePreviewOrigin = rawWorkspaceOrigin ? parseLoopbackOrigin(rawWorkspaceOrigin) : "";
+
+    if (rawWorkspaceOrigin && !workspacePreviewOrigin) {
+        errors.push("WORKSPACE_PREVIEW_ORIGIN must be an HTTP(S) origin at 127.0.0.1 or [::1], without credentials, path, query or fragment.");
+    }
+
     const trustProxy = parseFlag(source, "TRUST_PROXY", 0, errors);
     const cookieSecure = parseFlag(source, "COOKIE_SECURE", 0, errors);
     const allowRegistration = parseFlag(source, "ALLOW_REGISTRATION", 1, errors);
@@ -223,6 +231,7 @@ function loadConfig(env) {
         webRoot: webRoot,
         publicOrigin: publicOrigin,
         mapsUpstreamOrigin: mapsUpstreamOrigin || "",
+        workspacePreviewOrigin: workspacePreviewOrigin || "",
         trustProxy: trustProxy === 1,
         cookieSecure: cookieSecure === 1,
         allowRegistration: allowRegistration === 1,

@@ -108,6 +108,7 @@ message instead of leaving a half-running service.
 | `WEB_ROOT` | `../web/public` | Static web root, relative to `server/`. |
 | `PUBLIC_ORIGIN` | empty | Empty → derived from the request `Host` (recommended on the Pi: the address can change over DHCP). Set it only for a fixed address, e.g. `http://192.168.1.22:8080`. |
 | `MAPS_UPSTREAM_ORIGIN` | empty | Optional HTTP(S) origin at `127.0.0.1` or `[::1]`, with optional port; no credentials, path, query or fragment. Example: `http://127.0.0.1:1880`. |
+| `WORKSPACE_PREVIEW_ORIGIN` | empty | Optional loopback-only HTTP(S) origin for the stationary preview (same restrictions as the maps origin). Pi example: `http://127.0.0.1:19190`. |
 | `TRUST_PROXY` | `0` | `1` only behind a trusted reverse proxy (uses `X-Forwarded-For`). |
 | `COOKIE_SECURE` | `0` | `1` only with HTTPS. |
 | `ALLOW_REGISTRATION` | `1` | `0` → `403 registration_disabled` (recommended on the Pi). |
@@ -321,4 +322,9 @@ check). HTML is `no-store`, assets are `no-cache` (revalidate; no ETag/304).
   the LAN traffic itself (HTTP, no TLS). Use a trusted network or a later TLS
   reverse-proxy round.
 
-See `../deploy/README.md` for the Raspberry Pi installation.
+The stationary Workspace uses session-gated `GET /api/workspace/telemetry`
+and origin-checked `POST /api/workspace/mode` and `/api/workspace/plan`.
+It has no velocity, motion or raw ROS proxy endpoint. Without a preview upstream,
+telemetry reports `{configured:false}` and the POST endpoints return `503`.
+See [Workspace](../docs/workspace-live.md) for testing and [deploy](../deploy/README.md)
+for the Raspberry Pi installation.

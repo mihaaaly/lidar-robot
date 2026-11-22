@@ -154,6 +154,9 @@ A `workspace.html` page-context sávja (a `Sensor Workspace` cím jobb oldalán)
   keresi. Ismeretlen vagy törölt `id` → **Choose map**, nincs automatikus választás.
 - A betöltés és a forráshiba külön állapot (`loading`, `error`), a lejárt session
   `signed-out`. A szerveroldali oldalkapu változatlan.
+- A [Workspace Live Map](workspace-live.md) a robot által publikált `/map`-ot
+  mutatja, nem a katalógusban kijelölt térképfájlt. A böngészőbeli választás
+  nem váltja át a robot térképét, és nem módosítja a Nav2 hazatérési célját.
 
 ---
 

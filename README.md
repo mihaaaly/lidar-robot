@@ -76,7 +76,7 @@ The entire software stack—including the ROS 2 backend, Node-RED automation eng
 - Map manager (saving/loading maps and base points)
 
 **2. Communication Bridge Layer (Middleware Bridges)**
-- `rosbridge_suite` (WebSocket communication on port `9090` for the web UI and Node-RED)
+- `rosbridge_suite` (WebSocket communication on port `9090` for legacy Node-RED tools; not used by the Workspace)
 - `foxglove_bridge` (WebSocket server on port `8765` for 3D developer visualization and diagnostics)
 
 **3. Automation Layer (Node-RED)**
@@ -86,10 +86,9 @@ The entire software stack—including the ROS 2 backend, Node-RED automation eng
 **4. Web Server & Web Application (Node service & Frontend)**
 - Zero-dependency Node service (port `8080`) serves the static UI from `web/public` **and** the auth API in one process, so the login gate cannot be bypassed on a second port
 - Nginx (optional, port `80`) only terminates TLS / reverse-proxies to the Node service; it must never serve `web/public` directly
-- `roslibjs` (`web/public/js/roslib.min.js`, vendored) for ROS communication and `/scan` rendering
+- The Sensor Workspace shows the live radar, robot pose, odometry and IMU through the authenticated web server.
+- Mapping displays the live SLAM map. Route Planning previews a Nav2 path on a saved map without moving the robot. The two modes never publish maps at the same time.
 - No-go zone editor (publishing keepout masks) — planned
-- Live `/scan` processing and rendering — implemented
-- "Go Home" — partially: the Node-RED flow builds `/goal_pose`, Nav2 execution is not wired yet
 - Map selector — read-only catalog in server mode, bundled sample maps in static demo mode
 
 **5. Database Diagram**
@@ -103,14 +102,14 @@ The entire software stack—including the ROS 2 backend, Node-RED automation eng
 To enable parallel development, the hardware and web teams rely on a predefined data structure documented in `docs/interface.md`. That file marks every topic as implemented, prepared, or planned — keep it in sync with the code.
 
 ### 5.1. ROS 2 Topics & Data Structures
-- **Implemented:** `/scan` (`sensor_msgs/msg/LaserScan`) — subscribed by `web/public/src/app.js`
-- **Prepared:** `/goal_pose` (`geometry_msgs/msg/PoseStamped`) — built by the Node-RED flow; Nav2 is not running yet
-- **Planned (no code yet):** `/map` (`OccupancyGrid`), `/odom` (`Odometry`), `/keepout_mask`, `/battery_state`
-- **ROS 2 Domain:** `ROS_DOMAIN_ID=10` for network isolation
-- **Connection:** `rosbridge_suite` WebSocket address and port (`ws://<PI_IP>:9090`)
-- **Map Data Structure:** `{map_name, map_file, home_pose: {x, y, theta}}`
+- **Workspace:** `/scan`, `/map`, `/odom`, `/imu/data_raw`, TF and AMCL; route previews use Nav2 `ComputePathToPose`, not `NavigateToPose` or `/cmd_vel`.
+- **Legacy Node-RED flow:** `/goal_pose` (`geometry_msgs/msg/PoseStamped`); not used by the Workspace.
+- **Planned (no code yet):** `/keepout_mask`, `/battery_state`
+- **ROS 2 domains:** `78` (localhost-only preview service; standalone CLI defaults to `77`) and `10` (legacy bringup)
+- **Workspace transport:** same-origin `/api/workspace/*`, backed by a loopback-only preview service
+- **Node catalog entry:** `{id, map_name, map_file, home_pose: {x, y, theta}}`
 
-While the physical robot is under development the web UI runs on bundled demo data — `web/public/src/scan-points.js` for the scan and `web/public/src/maps-data.js` for the map library (`web/mock/` is empty, not a data source). Once deployed on the Raspberry Pi, the frontend dynamically connects to the local `rosbridge_suite` endpoint via `ws://${window.location.hostname}:9090` and falls back to the demo scan with a `LIVE OFFLINE` state when the bridge is unreachable.
+The static demo uses `web/public/src/scan-points.js` for the scan and `web/public/src/maps-data.js` for the map library (`web/mock/` is empty). In server mode the browser reads the map catalog through the Node service, independently of the live ROS map. Live Mode shows an offline state without demo data when the preview is not configured or unreachable. See [Sensor Workspace](lidar-robot/docs/workspace-live.md) for robot prerequisites and checks.
 
 ### 5.2. On-Board Network Services & Ports
 
@@ -119,7 +118,8 @@ While the physical robot is under development the web UI runs on bundled demo da
 | **Web UI + Auth API (Node)** | `http://<PI_IP>:8080` | Main web-based robot control interface with a server-side session. |
 | **Nginx** (optional) | `http://<PI_IP>:80` | TLS / reverse proxy to the Node service; must not serve `web/public` directly. |
 | **Node-RED** | `http://<PI_IP>:1880` | Visual automation, telemetry routing, and logic editor. |
-| **rosbridge_suite** | `ws://<PI_IP>:9090` | WebSocket bridge for the `roslibjs` web app and Node-RED. |
+| **Workspace preview** | `http://127.0.0.1:19190` | Loopback-only telemetry and Nav2 path planning, behind the Node session gate. |
+| **rosbridge_suite** | `ws://<PI_IP>:9090` | Legacy Node-RED tools; trusted LAN only. |
 | **foxglove_bridge** | `ws://<PI_IP>:8765` | Developer WebSocket bridge for 3D diagnostics in Foxglove Studio.|
 
 ---
