@@ -47,8 +47,6 @@
         scaleValue: document.getElementById("scale-value"),
         zoomIn: document.getElementById("zoom-in"),
         zoomOut: document.getElementById("zoom-out"),
-        goHome: document.getElementById("go-home"),
-        navNote: document.getElementById("nav-note"),
         statusLabel: document.getElementById("status-label"),
         statusCopy: document.getElementById("status-copy"),
         statusRight: document.getElementById("status-right"),
@@ -263,7 +261,6 @@
             elements.statusLabel.textContent = "DEMO SESSION";
             elements.statusCopy.textContent = "The displayed environment is an illustration.";
             elements.statusRight.textContent = "ROS /scan · Live data stream disabled";
-            elements.navNote.textContent = "In demo mode, commands cannot be sent. A live robot connection is required.";
         } else {
             feedTag = "LIVE / SCAN";
             feedLabel = "LIVE VIEW";
@@ -276,13 +273,14 @@
             elements.statusLabel.textContent = "LIVE OFFLINE";
             elements.statusCopy.textContent = "No ROS bridge connection. The sample scan is still shown.";
             elements.statusRight.textContent = "ROS /scan · Bridge unreachable";
-            elements.navNote.textContent = "No live robot connection. Commands remain disabled.";
             connectROS();
         }
 
+        if (window.WorkspaceManualControl) {
+            window.WorkspaceManualControl.setDemoMode(isDemoMode);
+        }
+
         renderRadar();
-        elements.goHome.disabled = true;
-        elements.goHome.title = "Requires a live robot connection.";
     }
 
     elements.modeToggle.addEventListener("click", function () {
@@ -359,12 +357,6 @@
         changeZoom(-1);
     });
 
-    elements.goHome.addEventListener("click", function () {
-        if (!isDemo && ros) {
-            sendGoHome();
-        }
-    });
-
     function setConnectionState(connected) {
         if (connected) {
             elements.connectionBadge.classList.add("is-live");
@@ -373,12 +365,6 @@
             elements.statusLabel.textContent = "LIVE";
             elements.statusCopy.textContent = "Receiving live LiDAR /scan telemetry.";
             elements.statusRight.textContent = "ROS /scan · Live data stream";
-            elements.navNote.textContent = "Live robot connected. Base point navigation is available.";
-            elements.goHome.disabled = false;
-            elements.goHome.title = "Return the robot to its base point.";
-        } else {
-            elements.goHome.disabled = true;
-            elements.goHome.title = "Requires a live robot connection.";
         }
     }
 
@@ -407,8 +393,6 @@
                 elements.statusLabel.textContent = "LIVE OFFLINE";
                 elements.statusCopy.textContent = "Could not reach the ROS bridge. The sample scan is shown.";
                 elements.statusRight.textContent = "ROS /scan · Bridge unreachable";
-                elements.navNote.textContent = "No live robot connection. Commands remain disabled.";
-                elements.goHome.disabled = true;
             }
         });
 
@@ -418,8 +402,6 @@
                 elements.statusLabel.textContent = "LIVE OFFLINE";
                 elements.statusCopy.textContent = "No ROS bridge connection. The sample scan is still shown.";
                 elements.statusRight.textContent = "ROS /scan · Bridge unreachable";
-                elements.navNote.textContent = "No live robot connection. Commands remain disabled.";
-                elements.goHome.disabled = true;
             }
         });
 
@@ -475,18 +457,6 @@
         scanPoints = points;
         liveClosest = minPoint ? { x: minPoint.x, y: minPoint.y, meters: minDistance } : null;
         renderRadar();
-    }
-
-    function sendGoHome() {
-        fetch("http://" + wsHost + ":1880/api/go-home", { method: "POST" })
-            .then(function (res) { return res.json(); })
-            .then(function (data) {
-                var target = data && data.target ? data.target : { x: "-", y: "-" };
-                alert("✅ Go Home sent! Target: (" + target.x + ", " + target.y + ")");
-            })
-            .catch(function () {
-                alert("❌ Node-RED unreachable (or Go Home endpoint missing).");
-            });
     }
 
     setMode(window.Session ? window.Session.getDemoMode() : true);

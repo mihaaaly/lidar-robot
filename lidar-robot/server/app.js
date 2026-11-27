@@ -9,6 +9,7 @@ const cookies = require("./lib/cookies");
 const { openDatabase } = require("./lib/db");
 const http = require("./lib/http");
 const { createLogger, newRequestId } = require("./lib/log");
+const { parseCommand, requestControl } = require("./lib/manual-control");
 const passwords = require("./lib/passwords");
 const rateLimit = require("./lib/ratelimit");
 const security = require("./lib/security");
@@ -89,6 +90,21 @@ function createApp(config, options) {
         res.setHeader("Allow", methods.join(", "));
     }
 
+    /** @param {string} [message] */
+    function requireSession(req, res, ctx, message) {
+        const token = cookies.parseCookies(req.headers.cookie)[cookies.SESSION_COOKIE];
+        const session = sessions.findSession(db, token);
+
+        if (!session) {
+            fail(res, ctx, 401, "authentication_required", { message });
+            return null;
+        }
+
+        ctx.userId = session.userId;
+
+        return session;
+    }
+
     function methodAllowed(req, res, methods) {
         if (methods.indexOf(req.method) !== -1) {
             return true;
@@ -112,8 +128,8 @@ function createApp(config, options) {
         return true;
     }
 
-    async function readBody(req, res, ctx, allowEmpty) {
-        const result = await http.readJsonBody(req, config.bodyLimitBytes, {
+    async function readBody(req, res, ctx, allowEmpty, maxBytes = config.bodyLimitBytes) {
+        const result = await http.readJsonBody(req, Math.min(config.bodyLimitBytes, maxBytes), {
             allowEmpty: !!allowEmpty
         });
 
@@ -363,7 +379,57 @@ function createApp(config, options) {
         http.sendJson(res, 200, { ok: true });
     }
 
+    async function handleManualControl(req, res, ctx) {
+        /** @type {{action: string, owner?: string, [key: string]: unknown}} */
+        let command = { action: "status" };
+
+        if (req.method === "POST") {
+            if (!precheckPost(req, res, ctx)) {
+                return;
+            }
+
+            // Unlike form submissions, these motion requests must carry an exact Origin.
+            if (req.headers.origin !== security.expectedOrigin(req, config)) {
+                fail(res, ctx, 403, "forbidden_origin");
+                return;
+            }
+
+            const body = await readBody(req, res, ctx, false, 256);
+            if (!body.ok) {
+                return;
+            }
+
+            command = parseCommand(body.value);
+            if (!command) {
+                fail(res, ctx, 400, "bad_request");
+                return;
+            }
+        }
+
+        // Check after reading the body: a pending request may outlive its session.
+        const session = requireSession(req, res, ctx, "Sign in to use manual control.");
+        if (!session) {
+            return;
+        }
+
+        if (command.action !== "status" && command.action !== "stop") {
+            command = { ...command, owner: session.tokenHash };
+        }
+
+        const result = await requestControl(config.manualControlSocket, command);
+        if (result.error) {
+            fail(res, ctx, result.status, result.error);
+            return;
+        }
+
+        http.sendJson(res, result.status, result.value);
+    }
+
     const routes = {
+        "/api/workspace/manual-control": {
+            methods: ["GET", "POST"],
+            handler: handleManualControl
+        },
         "/api/auth/health": {
             methods: ["GET", "HEAD"],
             handler: handleHealth

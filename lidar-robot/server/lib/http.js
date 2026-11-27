@@ -26,7 +26,10 @@ const ERROR_MESSAGES = {
     unsupported_media_type: "Content-Type must be application/json.",
     rate_limited: "Too many attempts. Try again later.",
     internal_error: "Internal server error.",
-    unavailable: "Service unavailable."
+    unavailable: "Service unavailable.",
+    control_unavailable: "Manual control is unavailable.",
+    control_busy: "Another press holds manual control.",
+    control_expired: "Manual control expired. Release and press again."
 };
 
 function setSecurityHeaders(res) {

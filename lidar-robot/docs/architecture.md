@@ -39,6 +39,7 @@ külön jelöli, ami még csak terv.
 | ROS 2 bringup (rplidar + bridge-ek) | `robot-bringup.service` | 9090, 8765 | `robot/launch/robot_bringup.launch.py` |
 | Node-RED | `nodered.service` | 1880 | `robot/nodered/flows.json` |
 | Auth + statikus kiszolgáló | `lidar-auth.service` | 8080 (Pi), 8787 (lokális) | `server/server.js` |
+| Kézi vezérlés és motor | `lidar-manual-control.service` + `lidar-motor-controller.service` | privát Unix socket, helyi ROS-domain | `robot/manual_control.py` és `robot/src/motor_controller.py` |
 | Statikus demo (fallback) | `webui.service` | 8080 | `python3 -m http.server` — **nem futhat** a `lidar-auth` mellett |
 | Nginx (opcionális) | `nginx.service` | 80 | reverse proxy → `127.0.0.1:8787`, **soha** nem szolgálja ki közvetlenül a `web/public`-ot |
 
@@ -53,9 +54,11 @@ külön jelöli, ami még csak terv.
 3. **Élő LiDAR:** `workspace.html` → `ROSLIB.Ros('ws://<host>:9090')` → `/scan`
    (`sensor_msgs/msg/LaserScan`) → canvas. Bridge nélkül a UI "LIVE OFFLINE" és
    minta-scan-t rajzol.
-4. **Go Home (részben kész):** böngésző → Node-RED `POST /api/go-home` → `SELECT` az
-   aktív térkép bázispontjára → `/goal_pose` publikálás a rosbridge-en → `system_logs`
-   bejegyzés. A Nav2 oldal (tényleges navigáció) ⬜.
+4. **Kézi vezérlés:** Workspace → azonos originű, sessionvédett
+   `/api/workspace/manual-control` → privát Unix socket → ROS-illesztő → `/cmd_vel`.
+   Az illesztő életjel hiányában maga küld nullát. A régi Node-RED
+   `/api/go-home` flow megmarad, de a Workspace nem hívja.
+   Részletek és próbamenet: [workspace-manual-control.md](workspace-manual-control.md).
 
 ## 3. Tárolás
 

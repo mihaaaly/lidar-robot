@@ -16,6 +16,7 @@ nézeteltérések helye, nem a tervek gyűjteménye.
 | foxglove_bridge | `ws://<PI_IP>:8765` | fejlesztői 3D diagnosztika (Foxglove Studio) | ✅ |
 | Node-RED HTTP API | `http://<PI_IP>:1880/api/…` | jövőbeli web UI (térkép/`go-home`) | ✅ (flow-ban) |
 | Auth + statikus UI | `http://<PI_IP>:8080` | böngésző | ✅ |
+| Kézi vezérlés (helyi) | `MANUAL_CONTROL_SOCKET` | Node → ROS-illesztő, privát Unix socket | ✅, a Pi systemd-egységei indítják |
 
 - `ROS_DOMAIN_ID=10` — minden ROS 2 node és a bridge ezen a domainen fut.
 - A frontend a hostnevet a böngésző címéből veszi, tehát a Pi IP-je nem beégetett:
@@ -28,6 +29,7 @@ nézeteltérések helye, nem a tervek gyűjteménye.
 | Topic | Típus | Irány | Státusz | Hol |
 | :-- | :-- | :-- | :-- | :-- |
 | `/scan` | `sensor_msgs/msg/LaserScan` | robot → web | ✅ | `web/public/src/app.js` (sub), `robot/launch/robot_bringup.launch.py` (rplidar) |
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | kézi vezérlés → motorvezérlő | ✅, Pi ROS-próba és kezelői mozgáspróba | `robot/manual_control.py` |
 | `/goal_pose` | `geometry_msgs/msg/PoseStamped` | Node-RED → Nav2 | 🟡 | `robot/nodered/flows.json` (üzenetépítés kész, Nav2 nincs) |
 | `/map` | `nav_msgs/msg/OccupancyGrid` | robot → web | ⬜ | — |
 | `/odom` | `nav_msgs/msg/Odometry` | robot → web | ⬜ | — |
@@ -87,7 +89,17 @@ megvan **és** a `/api/auth/health` válasza `{"service":"lidar-auth"}`. Ha a ma
 megvan, de a health elhal, a UI hibát mutat és **nem** esik vissza demo loginra —
 ez szándékos biztonsági döntés.
 
-## 6. Hogyan ellenőrizd a szerződést
+## 6. Kézi vezérlés
+
+A böngésző a sessionvédett, azonos originű `GET` / `POST /api/workspace/manual-control`
+végpontot hívja. A GET alakja `{ ready, busy, generation }`. A POST
+`claim` (`generation`), `heartbeat` (`lease`, `direction`), `release` (`lease`)
+vagy `stop` műveletet fogad. A `claim` válasza `{ lease }`, a többi sikeres
+POST-é `{ ok: true }`. Foglalt vagy lejárt vezérlés: `409`; hiányzó vagy
+elérhetetlen illesztő: `503`. A felhasználói és ROS-oldali feltételek:
+[workspace-manual-control.md](workspace-manual-control.md).
+
+## 7. Hogyan ellenőrizd a szerződést
 
 ```bash
 # élő topikok a Pi-n

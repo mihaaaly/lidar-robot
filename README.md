@@ -89,7 +89,8 @@ The entire software stack—including the ROS 2 backend, Node-RED automation eng
 - `roslibjs` (`web/public/js/roslib.min.js`, vendored) for ROS communication and `/scan` rendering
 - No-go zone editor (publishing keepout masks) — planned
 - Live `/scan` processing and rendering — implemented
-- "Go Home" — partially: the Node-RED flow builds `/goal_pose`, Nav2 execution is not wired yet
+- Workspace manual control — authenticated hold-to-drive with a robot-side watchdog; see [setup and testing](lidar-robot/docs/workspace-manual-control.md)
+- "Go Home" — legacy Node-RED flow only; the Workspace no longer calls it and Nav2 execution is not wired
 - Map switching interface — implemented as a static demo over `maps-data.js`
 
 **5. Database Diagram**

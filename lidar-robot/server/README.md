@@ -82,6 +82,7 @@ message instead of leaving a half-running service.
 | `AUTH_DB_PATH` | `./data/auth.db` | SQLite file, relative to `server/`. |
 | `WEB_ROOT` | `../web/public` | Static web root, relative to `server/`. |
 | `PUBLIC_ORIGIN` | empty | Empty → derived from the request `Host` (recommended on the Pi: the address can change over DHCP). Set it only for a fixed address, e.g. `http://192.168.1.22:8080`. |
+| `MANUAL_CONTROL_SOCKET` | empty | Absolute path to the adapter's private Unix socket. Standalone Node starts with manual control disabled when unset; see [setup](../docs/workspace-manual-control.md). |
 | `TRUST_PROXY` | `0` | `1` only behind a trusted reverse proxy (uses `X-Forwarded-For`). |
 | `COOKIE_SECURE` | `0` | `1` only with HTTPS. |
 | `ALLOW_REGISTRATION` | `1` | `0` → `403 registration_disabled` (recommended on the Pi). |

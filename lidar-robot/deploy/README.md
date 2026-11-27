@@ -56,6 +56,9 @@ A backend részletei: [`../server/README.md`](../server/README.md).
   originnal (séma + host + port), különben a POST-ok `403 forbidden_origin`-t
   kapnak.
 
+A hardveres kézi vezérlés automatikus indításához lásd a [Kézi vezérlés](#kézi-vezérlés)
+szakaszt. Hardver nélkül a weboldal továbbra is működik, a kézi panel nem lesz elérhető.
+
 **3. DB könyvtár (a service indulása előtt):**
 
     sudo install -d -m 700 -o admin -g admin \
@@ -120,6 +123,41 @@ Megjegyzés: ha a felhasználóneved nem `admin`, írd át a service fájlban a
 > kontroll.
 
 ---
+
+## Kézi vezérlés
+
+A két kísérő unit telepítése után a `lidar-auth.service` automatikusan indítja
+az illesztőt és a motorvezérlőt; a két kísérő unitot nem kell külön engedélyezni.
+A böngésző meglévő Demo módja változatlan; a **Manual Control** Live módban
+lesz kész, amint az illesztő felderítette a motorvezérlőt.
+
+**Telepítés előtt:** kapcsold le a motortápot. Jazzy és működő GPIO-hozzáférés
+szükséges az `admin` felhasználónak. Ne fusson más GPIO-motorvezérlő, például
+a motoros node-ot is indító régi bringup. Ha a Pi munkapéldányában a
+`robot/src/motor_controller.py` eddig nem volt verziókövetett, új checkout előtt
+mentsd el, és hasonlítsd össze a repó változatával. Ne indíts rosbridge-et,
+Node-RED ROS-kapcsolatot vagy egyéb publikálót a helyi 101-es ROS-domainen.
+Az auth weboldalt csak HTTPS-en, SSH-alagúton vagy elkülönített, megbízható
+hálózaton tedd elérhetővé.
+
+A belső `lidar-robot/` könyvtárból, a frissített checkouton:
+
+```bash
+sudo install -m 0644 deploy/systemd/lidar-auth.service \
+    deploy/systemd/lidar-manual-control.service deploy/systemd/lidar-motor-controller.service \
+    /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable lidar-auth.service
+sudo systemctl restart lidar-auth.service
+systemctl is-active lidar-auth.service lidar-manual-control.service lidar-motor-controller.service
+```
+
+A web unit a `/run/lidar-manual-control/control.sock` privát socketet használja;
+egy korábban felvett üres `MANUAL_CONTROL_SOCKET` sor az env fájlban felülírná
+ezt, ezért töröld azt a sort. Készenléti próba: jelentkezz be a Workspace-be,
+válts Live módra, és ellenőrizd a **Ready** állapotot. Első mozgáspróbát csak
+stabilan felemelt kerekekkel végezz. A motor tápja lekapcsolható legyen akkor is,
+ha a webes STOP nem érkezik célba.
 
 ## 2. Node-RED (go-home + SQLite)
 

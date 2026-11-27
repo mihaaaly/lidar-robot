@@ -158,6 +158,12 @@ function loadConfig(env) {
         );
     }
 
+    const manualControlSocket = envValue(source, "MANUAL_CONTROL_SOCKET", "");
+    if (manualControlSocket && (!path.isAbsolute(manualControlSocket) ||
+        manualControlSocket.includes("\0") || Buffer.byteLength(manualControlSocket) > 107)) {
+        errors.push("MANUAL_CONTROL_SOCKET must be an absolute Unix socket path of at most 107 bytes.");
+    }
+
     const trustProxy = parseFlag(source, "TRUST_PROXY", 0, errors);
     const cookieSecure = parseFlag(source, "COOKIE_SECURE", 0, errors);
     const allowRegistration = parseFlag(source, "ALLOW_REGISTRATION", 1, errors);
@@ -203,6 +209,7 @@ function loadConfig(env) {
         dbPath: dbPath,
         webRoot: webRoot,
         publicOrigin: publicOrigin,
+        manualControlSocket: manualControlSocket,
         trustProxy: trustProxy === 1,
         cookieSecure: cookieSecure === 1,
         allowRegistration: allowRegistration === 1,
