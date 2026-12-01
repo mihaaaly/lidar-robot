@@ -1,8 +1,8 @@
 # Architecture — LiDAR robot (on-board edge)
 
 Minden fut a Raspberry Pi 5-ön; a kliens (laptop/tablet/telefon) csak böngészőt futtat.
-Ez a dokumentum a **tényleges** processzeket, portokat és adatfolyamokat írja le, és
-külön jelöli, ami még csak terv.
+Ez a dokumentum a repóban leírt processzeket, portokat és adatfolyamokat mutatja be.
+Az ágak és a Pi-re telepített példány eltéréseit a [projektstátusz](project/STATUS.md) követi.
 
 ## 1. Rétegek és processzek
 
@@ -22,7 +22,7 @@ külön jelöli, ami még csak terv.
                 │                        ┌──────────────────────────┐
                 │                        │ ROS 2 node-ok            │
                 │                        │  rplidar driver → /scan  │
-                │                        │  (motor/EKF/SLAM/Nav2 ⬜)│
+                │                        │  legacy bringup          │
                 │                        └───────────────┬──────────┘
                 │                                        │
                 ▼                                        │
@@ -71,17 +71,9 @@ Mindkettő `.gitignore`-olt (`**/data/*.db*`); a `-wal`/`-shm` fájlok hiánya n
 
 ## 4. Mi van kész, mi nincs
 
-| Komponens | Állapot |
-| :-- | :-- |
-| Statikus UI + szerveroldali session gate | ✅ 95 teszt, 91% line coverage |
-| Auth API (register/login/session/logout, rate limit, CSRF origin check) | ✅ |
-| Admin CLI (add/list/passwd/remove/backup) | ✅ |
-| Deploy: systemd unit, env example, users wrapper | ✅ (Pi-n még nem verifikálva élesben) |
-| Térképválasztó UI + workspace map context | ✅ statikus demo (`maps-data.js`), robot-adat nélkül |
-| LiDAR driver + rosbridge + foxglove | ✅ launch fájl kész |
-| Node-RED flow-k (`/api/maps`, `/api/go-home`) | ✅ fájlban; Pi-n futás verifikálandó |
-| Motor driver, enkóder/IMU fúzió (`/odom`) | ⬜ |
-| SLAM (`/map`), Nav2, keepout editor, akkumulátor | ⬜ |
+A megvalósított elemeket, a valódi roboton ellenőrzött próbákat és a nyitott
+feltételeket a [projektstátusz](project/STATUS.md) külön kezeli. Az ütemezés és
+az elfogadási feltételek a [roadmapben](project/ROADMAP.md) vannak.
 
 ## 5. Ismert korlátok (tudatos döntések)
 

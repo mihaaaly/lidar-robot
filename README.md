@@ -2,13 +2,15 @@
 
 ## 1. Overview
 
-This project aims to develop a self-contained (On-Board / Edge architecture), Raspberry Pi 5-controlled autonomous mobile robot. Utilizing a LiDAR sensor and encoder-equipped motors, the robot can autonomously map its environment and navigate to designated waypoints via a web interface. Each mapped environment features a saved "base point" to which the robot can automatically return.
+This project aims to develop a self-contained Raspberry Pi 5 mobile robot that maps its environment with LiDAR, navigates to waypoints selected in a browser, and returns to a saved base point. See the [project status](lidar-robot/docs/project/STATUS.md) for what has been implemented and verified on the robot.
 
 The entire software stack—including the ROS 2 backend, Node-RED automation engine, communication bridges, and the on-board Node.js web/auth service hosting the user interface—runs directly on the Raspberry Pi 5. Client devices (laptops, tablets, or smartphones) require no local software installation and can access the control interface via any modern web browser using the robot's IP address. The system architecture is designed to support parallel development, dividing the workload into two main streams: hardware/robotics and web interface development.
 
 ---
 
 ## 2. Key Features
+
+The following are project goals; the [roadmap](lidar-robot/docs/project/ROADMAP.md) defines the delivery order.
 
 - Environment mapping using LiDAR (SLAM).
 - Autonomous navigation to arbitrary user-defined points on the mapped layout.
@@ -352,13 +354,9 @@ ros2 launch rplidar_ros rplidar.launch.py
 
 ## 9. Development Roadmap (5-Phase Implementation Plan)
 
-| Phase | Focus Area | Key Tasks | Milestone |
-| :--- | :--- | :--- | :--- |
-| **Phase 1** | **Infrastructure & Web Foundations** | - Finalize network and `udev` rules<br>- Install `rosbridge_suite`, `Node-RED`, and Node.js 22 (auth service)<br>- Create master `robot_bringup.launch.py` | Auth service (`:8080`) and Node-RED (`:1880`) are accessible via browser; `rosbridge` (`:9090`) streams live `/scan` data. |
-| **Phase 2** | **Live LiDAR on Web UI & Node-RED Bridge** | - Deploy base HTML + `roslibjs` client in `web/`<br>- Connect Node-RED to `rosbridge`<br>- Finalize `docs/interface.md` | Live LiDAR `/scan` points render directly inside the custom web UI hosted on the Pi. |
-| **Phase 3** | **Drivetrain, IMU & Odometry** | - Wire DRV8833, encoders, and MPU6050<br>- Implement `motor_driver` node<br>- Configure `robot_localization` (EKF -> `/odom`) | Robot can be driven via web teleop controls and outputs fused `/odom` telemetry. |
-| **Phase 4** | **SLAM Mapping & Nav2** | - Configure `slam_toolbox` (`/map`)<br>- Set up `nav2_config` (`/goal_pose`, `/keepout_mask`) | Live occupancy grid map renders in the browser; clicking a point triggers autonomous navigation. |
-| **Phase 5** | **Automation & Systemd Autostart** | - Build map manager and "Go Home" (`home_pose`) workflows in Node-REDbr>- Implement no-go zone editor on the web UI<br>- Enable `systemd` boot service | Robot boots into full operational state automatically, supporting map switching and return-to-home. |
+The [project roadmap](lidar-robot/docs/project/ROADMAP.md) tracks all five phases and the one-week delivery plan on `movement-configuration`. The top delivery priority is for the physical robot to reach and stop at a goal selected in the Workspace.
+
+See [project status](lidar-robot/docs/project/STATUS.md) for current evidence, blockers, and the next step.
 
 ---
 
