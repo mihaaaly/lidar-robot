@@ -1,0 +1,24 @@
+[Unit]
+Description=LiDAR Robot - isolated ROS manual-control adapter
+PartOf=lidar-auth.service
+Wants=lidar-motor-controller.service
+After=lidar-motor-controller.service
+
+[Service]
+Type=simple
+User=admin
+Group=admin
+WorkingDirectory=/home/admin/lidar-robot/lidar-robot/robot
+RuntimeDirectory=lidar-manual-control
+RuntimeDirectoryMode=0700
+UMask=0077
+Environment=ROS_DOMAIN_ID=101 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+Environment=ROS_HOME=/run/lidar-manual-control PYTHONDONTWRITEBYTECODE=1
+UnsetEnvironment=ROS_STATIC_PEERS ROS_LOCALHOST_ONLY
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && exec /usr/bin/python3 -u manual_control.py --socket /run/lidar-manual-control/control.sock'
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only

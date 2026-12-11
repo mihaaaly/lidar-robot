@@ -464,6 +464,94 @@ svg {
     display: block;
 }
 
+/* Live views reuse the workspace cards; the demo keeps its original layout. */
+.workspace [hidden] {
+    display: none !important;
+}
+
+.workspace-view-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 22px;
+    border-top: 1px solid var(--border);
+}
+
+.workspace-view-tools .btn {
+    min-height: 34px;
+    height: auto;
+    padding: 6px 12px;
+}
+
+.workspace-view-tools .btn[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+#preview-status {
+    flex-basis: 100%;
+}
+
+.map-route-legend::before {
+    content: "";
+    width: 12px;
+    border-top: 2px dashed var(--amber);
+}
+
+.live-map-view,
+.live-map-view canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.live-map-view.is-targeting canvas {
+    cursor: crosshair;
+}
+
+.live-map-message {
+    position: absolute;
+    inset: auto 14px 14px;
+    padding: 9px 12px;
+    background: var(--chart);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+
+.workspace.is-live .panel {
+    height: auto;
+}
+
+.robot-telemetry {
+    display: grid;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.robot-telemetry dt {
+    color: var(--accent);
+}
+
+.robot-telemetry dd {
+    margin: 3px 0 0;
+    overflow-wrap: anywhere;
+}
+
+.nav-destination {
+    display: grid;
+    gap: 10px;
+}
+
+.nav-destination p {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
 .radar-legend {
     flex: 0 0 60px;
     height: 60px;
@@ -537,7 +625,7 @@ svg {
 }
 
 .panel--telemetry .panel-heading h2,
-.panel--navigation .panel-heading h2 {
+.panel--manual .panel-heading h2 {
     position: relative;
     top: 1px;
 }
@@ -551,9 +639,8 @@ svg {
     gap: 20px;
 }
 
-.panel--navigation {
-    height: 220px;
-    gap: 18px;
+.panel--manual {
+    gap: 13px;
 }
 
 .panel-heading > svg {
@@ -640,12 +727,6 @@ svg {
 
 .note--plain {
     display: block;
-}
-
-.note--locked {
-    gap: 8px;
-    line-height: 1.75;
-    margin-top: -1px;
 }
 
 /* -------------------------------------------------------------- Zoom card */
@@ -747,11 +828,216 @@ svg {
     width: 100%;
 }
 
-.nav-description {
+/* ------------------------------------------------------- Manual control */
+
+.manual-description {
     color: var(--text-muted);
     font-size: 12px;
-    line-height: 1.6;
+    line-height: 1.5;
     letter-spacing: 0.01em;
+}
+
+.manual-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.manual-hold {
+    min-width: 0;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 8px;
+    background: var(--panel-raised);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+    transition: background 0.16s ease, border-color 0.16s ease,
+        color 0.16s ease, opacity 0.16s ease;
+}
+
+.manual-hold--forward,
+.manual-hold--backward {
+    grid-column: 1 / -1;
+}
+
+.manual-hold--left {
+    grid-row: 2;
+    grid-column: 1;
+}
+
+.manual-hold--right {
+    grid-row: 2;
+    grid-column: 2;
+}
+
+.manual-hold--backward {
+    grid-row: 3;
+}
+
+.manual-hold:hover:not(:disabled) {
+    background: #252d33;
+    border-color: #3b464e;
+}
+
+.manual-hold:active:not(:disabled),
+.manual-hold[data-held="true"] {
+    background: var(--accent-deep);
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px rgba(91, 217, 237, 0.24);
+}
+
+.manual-hold:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.manual-hold > svg {
+    flex: 0 0 auto;
+}
+
+.manual-stop {
+    height: 44px;
+    background: #2a1b1e;
+    border-color: #5a343a;
+    color: #f0aab1;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+}
+
+.manual-stop:hover:not(:disabled) {
+    background: #361f24;
+    border-color: #7a444c;
+}
+
+.manual-stop:active:not(:disabled) {
+    background: #24171a;
+}
+
+.manual-stop:disabled {
+    opacity: 0.4;
+}
+
+.manual-status {
+    min-height: 18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    color: var(--text-dim);
+    font-size: 11px;
+    line-height: 1.5;
+    letter-spacing: -0.01em;
+}
+
+.manual-status::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    margin-top: 4px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.manual-status[data-tone="ready"],
+.manual-status[data-tone="active"],
+.manual-status[data-tone="stopped"] {
+    color: var(--accent);
+}
+
+.manual-status[data-tone="pending"] {
+    color: var(--text-muted);
+}
+
+.manual-status[data-tone="busy"] {
+    color: var(--amber);
+}
+
+.manual-status[data-tone="error"],
+.manual-status[data-tone="offline"] {
+    color: #e79098;
+}
+
+/* ------------------------------------------- Stationary Nav2 action card */
+
+/* The panel is hidden by default (markup `hidden` attribute) and the script
+   only shows it when the telemetry packet carries a navigation block. */
+.panel--drive {
+    height: auto;
+    gap: 13px;
+}
+
+.panel--drive .panel-heading {
+    margin-bottom: 1px;
+}
+
+.drive-mode {
+    margin-left: auto;
+    flex: 0 0 auto;
+}
+
+.drive-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 9px 10px;
+    background: var(--amber-deep);
+    border-radius: 8px;
+    color: var(--amber);
+    font-size: 11px;
+    line-height: 1.5;
+    letter-spacing: -0.01em;
+}
+
+.drive-warning > svg {
+    flex: 0 0 auto;
+    margin-top: 1px;
+}
+
+.drive-confirm {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.5;
+    cursor: pointer;
+}
+
+.drive-confirm input {
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    margin: 1px 0 0;
+    accent-color: var(--accent);
+}
+
+.drive-confirm input:disabled {
+    cursor: not-allowed;
+}
+
+.drive-confirm:has(input:disabled) {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+.drive-status {
+    color: var(--text-dim);
+    font-weight: 500;
 }
 
 /* ------------------------------------------------------------- Status bar */
@@ -870,9 +1156,12 @@ button:focus:not(:focus-visible) {
     }
 
     .panel--telemetry,
-    .panel--zoom,
-    .panel--navigation {
+    .panel--zoom {
         height: auto;
+    }
+
+    .panel--drive {
+        grid-column: 1 / -1;
     }
 
     .panel--telemetry {
@@ -882,10 +1171,6 @@ button:focus:not(:focus-visible) {
     .panel--zoom {
         min-height: 216px;
     }
-
-    .panel--navigation {
-        min-height: 220px;
-    }
 }
 
 @media (max-width: 960px) {
@@ -894,9 +1179,12 @@ button:focus:not(:focus-visible) {
     }
 
     .panel--telemetry,
-    .panel--zoom,
-    .panel--navigation {
+    .panel--zoom {
         min-height: 0;
+    }
+
+    .panel--drive {
+        grid-column: auto;
     }
 }
 

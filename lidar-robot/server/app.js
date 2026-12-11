@@ -9,6 +9,8 @@ const cookies = require("./lib/cookies");
 const { openDatabase } = require("./lib/db");
 const http = require("./lib/http");
 const { createLogger, newRequestId } = require("./lib/log");
+const { parseCommand, requestControl } = require("./lib/manual-control");
+const { loadCatalog } = require("./lib/maps");
 const passwords = require("./lib/passwords");
 const rateLimit = require("./lib/ratelimit");
 const security = require("./lib/security");
@@ -16,10 +18,13 @@ const sessions = require("./lib/sessions");
 const { createStaticHandler } = require("./lib/static");
 const users = require("./lib/users");
 const validate = require("./lib/validate");
+const workspacePreview = require("./lib/workspace-preview");
 
 const SESSION_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 const RATE_LIMIT_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 const API_PREFIX = "/api/";
+const WORKSPACE_SESSION_MESSAGE = "Sign in to use the sensor workspace.";
+const NAVIGATION_DISABLED_MESSAGE = "Navigation is disabled while the manual control adapter is configured.";
 
 function rememberTtlSeconds(config) {
     return Math.max(1, Math.floor(config.sessionRememberMs / 1000));
@@ -89,6 +94,21 @@ function createApp(config, options) {
         res.setHeader("Allow", methods.join(", "));
     }
 
+    /** @param {string} [message] */
+    function requireSession(req, res, ctx, message) {
+        const token = cookies.parseCookies(req.headers.cookie)[cookies.SESSION_COOKIE];
+        const session = sessions.findSession(db, token);
+
+        if (!session) {
+            fail(res, ctx, 401, "authentication_required", message ? { message: message } : undefined);
+            return null;
+        }
+
+        ctx.userId = session.userId;
+
+        return session;
+    }
+
     function methodAllowed(req, res, methods) {
         if (methods.indexOf(req.method) !== -1) {
             return true;
@@ -112,8 +132,8 @@ function createApp(config, options) {
         return true;
     }
 
-    async function readBody(req, res, ctx, allowEmpty) {
-        const result = await http.readJsonBody(req, config.bodyLimitBytes, {
+    async function readBody(req, res, ctx, allowEmpty, maxBytes = config.bodyLimitBytes) {
+        const result = await http.readJsonBody(req, Math.min(config.bodyLimitBytes, maxBytes), {
             allowEmpty: !!allowEmpty
         });
 
@@ -363,7 +383,215 @@ function createApp(config, options) {
         http.sendJson(res, 200, { ok: true });
     }
 
+    async function handleMaps(req, res, ctx) {
+        if (!requireSession(req, res, ctx)) {
+            return;
+        }
+
+        if (!config.mapsUpstreamOrigin) {
+            fail(res, ctx, 503, "unavailable");
+            return;
+        }
+
+        let maps;
+
+        try {
+            maps = await loadCatalog(config.mapsUpstreamOrigin);
+        } catch (error) {
+            fail(res, ctx, 503, "unavailable");
+            return;
+        }
+
+        http.sendJson(res, 200, { maps: maps });
+    }
+
+    /* ----------------------------------------------- Workspace preview */
+
+    const workspaceActions = {
+        mode: {
+            parse: workspacePreview.parseModeRequest,
+            send: async (origin, target) => ({ mode: await workspacePreview.sendMode(origin, target.mode) }),
+            rejected: "The robot rejected the requested mode.",
+            invalid: "The requested mode is not available."
+        },
+        plan: {
+            parse: workspacePreview.parsePlanRequest,
+            send: async (origin, target) => ({ path: await workspacePreview.sendPlan(origin, target) }),
+            rejected: "The planner rejected the requested target.",
+            invalid: "The requested target is outside the known map."
+        },
+        navigation: {
+            parse: workspacePreview.parseNavigationRequest,
+            send: async (origin, target) => workspacePreview.sendNavigation(origin, target),
+            /* Navigation takes no query at all: the whole command travels in
+               the JSON body, so a parameter is a client error instead of
+               something to forward upstream. */
+            queryRejected: true,
+            /* Nav2 is only for the isolated bench flow. A node that also owns
+               the manual adapter must never expose a second motion path. */
+            isolatedFromManual: true,
+            rejected: "The robot rejected the navigation command.",
+            invalid: "The navigation request is not valid."
+        }
+    };
+
+    async function handleWorkspaceTelemetry(req, res, ctx, url) {
+        if (!requireSession(req, res, ctx, WORKSPACE_SESSION_MESSAGE)) {
+            return;
+        }
+
+        if (!config.workspacePreviewOrigin) {
+            http.sendJson(res, 200, { configured: false });
+            return;
+        }
+
+        const query = workspacePreview.parseTelemetryQuery(url.searchParams);
+
+        if (!query) {
+            fail(res, ctx, 400, "bad_request");
+            return;
+        }
+
+        let telemetry;
+
+        try {
+            telemetry = await workspacePreview.fetchTelemetry(config.workspacePreviewOrigin, query);
+        } catch (error) {
+            fail(res, ctx, 503, "unavailable");
+            return;
+        }
+
+        http.sendJson(res, 200, Object.assign({ configured: true }, telemetry));
+    }
+
+    function workspaceAction(name) {
+        const action = workspaceActions[name];
+
+        return async function (req, res, ctx, url) {
+            if (!requireSession(req, res, ctx, WORKSPACE_SESSION_MESSAGE) || !precheckPost(req, res, ctx)) {
+                return;
+            }
+
+            if (action.queryRejected && queryRejected(req, url)) {
+                fail(res, ctx, 400, "bad_request");
+                return;
+            }
+
+            if (action.isolatedFromManual && config.manualControlSocket) {
+                fail(res, ctx, 409, "navigation_disabled", { message: NAVIGATION_DISABLED_MESSAGE });
+                return;
+            }
+
+            const body = await readBody(req, res, ctx);
+
+            if (!body.ok) {
+                return;
+            }
+
+            const target = action.parse(body.value);
+
+            if (!target) {
+                fail(res, ctx, 400, "bad_request");
+                return;
+            }
+
+            if (!config.workspacePreviewOrigin) {
+                fail(res, ctx, 503, "unavailable");
+                return;
+            }
+
+            try {
+                http.sendJson(res, 200, await action.send(config.workspacePreviewOrigin, target));
+            } catch (error) {
+                // Only fixed strings can cross the upstream boundary.
+                if (!(error instanceof workspacePreview.PreviewError) || !["rejected", "invalid"].includes(error.kind)) {
+                    fail(res, ctx, 503, "unavailable");
+                    return;
+                }
+
+                fail(res, ctx, error.kind === "rejected" ? 409 : 422, name + "_" + error.kind, { message: action[error.kind] });
+            }
+        };
+    }
+
+    /* Some workspace routes take no query at all: the parameters travel in
+       the JSON body, and an unexpected parameter (including a bare "?") is a
+       client error rather than something to forward upstream. */
+    function queryRejected(req, url) {
+        return url.search !== "" || String(req.url || "").indexOf("?") !== -1;
+    }
+
+    async function handleManualControl(req, res, ctx) {
+        /** @type {{action: string, owner?: string, [key: string]: unknown}} */
+        let command = { action: "status" };
+
+        if (req.method === "POST") {
+            if (!precheckPost(req, res, ctx)) {
+                return;
+            }
+
+            // Unlike form submissions, these motion requests must carry an exact Origin.
+            if (req.headers.origin !== security.expectedOrigin(req, config)) {
+                fail(res, ctx, 403, "forbidden_origin");
+                return;
+            }
+
+            const body = await readBody(req, res, ctx, false, 256);
+            if (!body.ok) {
+                return;
+            }
+
+            command = parseCommand(body.value);
+            if (!command) {
+                fail(res, ctx, 400, "bad_request");
+                return;
+            }
+        }
+
+        // Check after reading the body: a pending request may outlive its session.
+        const session = requireSession(req, res, ctx, "Sign in to use manual control.");
+        if (!session) {
+            return;
+        }
+
+        if (command.action !== "status" && command.action !== "stop") {
+            command = { ...command, owner: session.tokenHash };
+        }
+
+        const result = await requestControl(config.manualControlSocket, command);
+        if (result.error) {
+            fail(res, ctx, result.status, result.error);
+            return;
+        }
+
+        http.sendJson(res, result.status, result.value);
+    }
+
     const routes = {
+        "/api/workspace/manual-control": {
+            methods: ["GET", "POST"],
+            handler: handleManualControl
+        },
+        "/api/workspace/telemetry": {
+            methods: ["GET"],
+            handler: handleWorkspaceTelemetry
+        },
+        "/api/workspace/mode": {
+            methods: ["POST"],
+            handler: workspaceAction("mode")
+        },
+        "/api/workspace/plan": {
+            methods: ["POST"],
+            handler: workspaceAction("plan")
+        },
+        "/api/workspace/navigation": {
+            methods: ["POST"],
+            handler: workspaceAction("navigation")
+        },
+        "/api/maps": {
+            methods: ["GET"],
+            handler: handleMaps
+        },
         "/api/auth/health": {
             methods: ["GET", "HEAD"],
             handler: handleHealth
@@ -398,7 +626,8 @@ function createApp(config, options) {
         res.on("finish", function () {
             const pathname = String(req.url || "").split("?")[0];
 
-            logger.info("request", {
+            const logRequest = pathname === "/api/workspace/telemetry" && res.statusCode === 200 ? logger.debug : logger.info;
+            logRequest("request", {
                 method: req.method,
                 path: pathname,
                 status: res.statusCode,
@@ -434,7 +663,7 @@ function createApp(config, options) {
                     return;
                 }
 
-                await route.handler(req, res, ctx);
+                await route.handler(req, res, ctx, url);
                 return;
             }
 

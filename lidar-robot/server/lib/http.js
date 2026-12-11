@@ -17,6 +17,7 @@ const ERROR_MESSAGES = {
     invalid_json: "The request body is not valid JSON.",
     bad_request: "The request could not be processed.",
     invalid_credentials: "Invalid email or password.",
+    authentication_required: "Sign in to access the map catalog.",
     registration_disabled: "Registration is disabled on this robot.",
     forbidden_origin: "Request origin is not allowed.",
     not_found: "Not found.",
@@ -26,7 +27,10 @@ const ERROR_MESSAGES = {
     unsupported_media_type: "Content-Type must be application/json.",
     rate_limited: "Too many attempts. Try again later.",
     internal_error: "Internal server error.",
-    unavailable: "Service unavailable."
+    unavailable: "Service unavailable.",
+    control_unavailable: "Manual control is unavailable.",
+    control_busy: "Another press holds manual control.",
+    control_expired: "Manual control expired. Release and press again."
 };
 
 function setSecurityHeaders(res) {

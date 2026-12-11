@@ -123,15 +123,15 @@
         <div class="workspace-heading">
             <div class="workspace-title">
                 <h1>Sensor Workspace</h1>
-                <span class="topic mono">/scan</span>
+                <span class="topic mono" id="workspace-topic">/scan</span>
             </div>
             <div class="workspace-meta">
-                <div class="workspace-map" id="workspace-map" role="group" aria-label="Selected map" data-state="empty">
+                <div class="workspace-map" id="workspace-map" role="group" aria-label="Selected map" aria-live="polite" aria-atomic="true" data-state="loading">
                     <img class="workspace-map-icon" src="assets/icons/map.svg" alt="" width="14" height="14">
-                    <span class="workspace-map-name" id="workspace-map-name">No map selected</span>
+                    <span class="workspace-map-name" id="workspace-map-name">Loading maps…</span>
                     <span class="workspace-map-id mono" id="workspace-map-id"></span>
                     <span class="workspace-map-facts mono" id="workspace-map-facts"></span>
-                    <a class="workspace-map-link" id="workspace-map-link" href="./">Choose map</a>
+                    <a class="workspace-map-link" id="workspace-map-link" href="./" hidden>Choose map</a>
                 </div>
                 <div class="data-source">
                     <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
@@ -157,11 +157,25 @@
                     </div>
                 </div>
 
+                <div class="workspace-view-tools" id="preview-modes" role="group" aria-label="Stationary robot mode" hidden>
+                    <button class="btn" type="button" data-preview-mode="mapping" aria-pressed="false" disabled>Mapping</button>
+                    <button class="btn" type="button" data-preview-mode="planning" aria-pressed="false" disabled>Route planning</button>
+                    <button class="btn" type="button" data-preview-mode="idle" aria-pressed="false" disabled>Sensors off</button>
+                    <p class="note mono" id="preview-status" role="status">Connecting to stationary preview…</p>
+                </div>
+                <div class="workspace-view-tools" id="workspace-view-tools" role="group" aria-label="Workspace view" hidden>
+                    <button class="btn" type="button" id="show-radar" aria-pressed="true">Radar</button>
+                    <button class="btn" type="button" id="show-map" aria-pressed="false">Live Map</button>
+                </div>
                 <div class="radar-viewport" id="radar-viewport">
                     <svg id="radar-svg" viewBox="0 0 1024 640" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Illustrative LiDAR scan of a room with 720 measurement points, the robot at the origin and the closest object 1.21 metres away.">
                         <rect width="1024" height="640" fill="#11171B"></rect>
                         <text x="512" y="320" fill="#7C8C97" text-anchor="middle" font-family="monospace">Loading scan…</text>
                     </svg>
+                    <div class="live-map-view" id="live-map-view" hidden>
+                        <canvas id="live-map-canvas" aria-label="Live occupancy grid with robot position and planned route"></canvas>
+                        <p class="live-map-message mono" id="live-map-message" role="status">Waiting for the live map…</p>
+                    </div>
                 </div>
 
                 <div class="radar-legend">
@@ -176,8 +190,9 @@
                             </svg>
                             Robot position
                         </span>
+                        <span class="legend-item map-route-legend" id="map-route-legend" hidden>Planned route</span>
                     </div>
-                    <span class="legend-origin mono">Origin: robot · 0.00 / 0.00 m</span>
+                    <span class="legend-origin mono" id="view-origin">Origin: robot · 0.00 / 0.00 m</span>
                 </div>
             </section>
 
@@ -207,8 +222,13 @@
                         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
                             <path d="M6.49999 8.66684V6.5M6.49999 4.33316H6.5054M11.9171 6.5C11.9171 9.49178 9.49177 11.9171 6.49999 11.9171C3.5082 11.9171 1.08289 9.49178 1.08289 6.5C1.08289 3.50822 3.5082 1.0829 6.49999 1.0829C9.49177 1.0829 11.9171 3.50822 11.9171 6.5Z" stroke-width="1.6" stroke-linecap="round" stroke="#7C8C97"/>
                         </svg>
-                        Simulated values, not live telemetry.
+                        <span id="telemetry-note">Simulated values, not live telemetry.</span>
                     </p>
+                    <dl class="robot-telemetry mono" id="robot-telemetry" hidden>
+                        <div><dt>Odometry</dt><dd id="robot-odom">—</dd></div>
+                        <div><dt>Localization</dt><dd id="robot-pose">—</dd></div>
+                        <div><dt>IMU</dt><dd id="robot-imu">—</dd></div>
+                    </dl>
                 </section>
 
                 <section class="card panel panel--zoom" aria-labelledby="zoom-title">
@@ -222,7 +242,7 @@
                         <span class="scale-label">Scale:</span>
                         <span class="scale-value">
                             <span class="mono scale-number" id="scale-value">80</span>
-                            <span class="mono scale-unit">px / meter</span>
+                            <span class="mono scale-unit" id="scale-unit">px / meter</span>
                         </span>
                     </div>
                     <div class="zoom-buttons">
@@ -239,7 +259,55 @@
                             Zoom out
                         </button>
                     </div>
-                    <p class="note note--plain">View is centered on the robot.</p>
+                    <button class="btn btn--wide" id="map-rotate" type="button" hidden>Rotate map +90°</button>
+                    <p class="note note--plain" id="zoom-note">View is centered on the robot.</p>
+                </section>
+
+                <section class="card panel panel--manual" id="manual-control" data-mode="demo" data-state="demo" data-ready="false" data-busy="false" data-held="false" aria-labelledby="manual-title">
+                    <div class="panel-heading">
+                        <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true">
+                            <path d="M8.5 1.41675V15.5834M1.41675 8.50008H15.5834M4.5 4.5L8.5 1.41675L12.5 4.5M4.5 12.5L8.5 15.5834L12.5 12.5M4.5 4.5L1.41675 8.50008L4.5 12.5M12.5 4.5L15.5834 8.50008L12.5 12.5" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke="#A8B4BD"/>
+                        </svg>
+                        <h2 id="manual-title">Manual Control</h2>
+                    </div>
+                    <p class="manual-description" id="manual-description">
+                        Hold a direction to move. Release to stop.
+                    </p>
+                    <div class="manual-grid" role="group" aria-label="Directional hold controls" aria-describedby="manual-description">
+                        <button class="manual-hold manual-hold--forward" id="manual-forward" type="button" data-direction="forward" disabled>
+                            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                                <path d="M9 14.25V3.75M9 3.75L4.5 8.25M9 3.75L13.5 8.25" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            <span>Forward</span>
+                        </button>
+                        <button class="manual-hold manual-hold--left" id="manual-left" type="button" data-direction="left" disabled>
+                            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                                <path d="M14.25 9H3.75M3.75 9L8.25 4.5M3.75 9L8.25 13.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            <span>Left</span>
+                        </button>
+                        <button class="manual-hold manual-hold--right" id="manual-right" type="button" data-direction="right" disabled>
+                            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                                <path d="M3.75 9H14.25M14.25 9L9.75 4.5M14.25 9L9.75 13.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            <span>Right</span>
+                        </button>
+                        <button class="manual-hold manual-hold--backward" id="manual-backward" type="button" data-direction="backward" disabled>
+                            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                                <path d="M9 3.75V14.25M9 14.25L4.5 9.75M9 14.25L13.5 9.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            <span>Backward</span>
+                        </button>
+                    </div>
+                    <button class="btn btn--wide manual-stop" id="manual-stop" type="button" aria-describedby="manual-description" disabled>
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <rect x="4" y="4" width="8" height="8" rx="1" stroke="currentColor" stroke-width="1.6"/>
+                        </svg>
+                        <span>STOP</span>
+                    </button>
+                    <p class="manual-status" id="manual-status" role="status" aria-live="polite" aria-atomic="true" data-tone="demo">
+                        Demo mode — manual control is unavailable.
+                    </p>
                 </section>
 
                 <section class="card panel panel--navigation" aria-labelledby="navigation-title">
@@ -247,21 +315,58 @@
                         <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true">
                             <path d="M2.125 7.79111L15.5833 1.41611L9.20833 14.8744L7.79167 9.20777L2.125 7.79111Z" stroke-width="1.6" stroke-linecap="round" stroke="#A8B4BD"/>
                         </svg>
-                        <h2 id="navigation-title">Navigation</h2>
+                        <h2 id="navigation-title">Route Planning</h2>
                     </div>
-                    <p class="nav-description">Returns the robot to its base point.</p>
-                    <button class="btn btn--wide" id="go-home" type="button" disabled>
-                        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-                            <path d="M11.25 15.7494V9.74939C11.25 9.55048 11.171 9.35971 11.0303 9.21906C10.8897 9.07841 10.6989 8.99939 10.5 8.99939H7.5C7.30109 8.99939 7.11032 9.07841 6.96967 9.21906C6.82902 9.35971 6.75 9.55048 6.75 9.74939V15.7494M2.25 7.49975C2.24995 7.28155 2.2975 7.06597 2.38934 6.86804C2.48118 6.67011 2.6151 6.4946 2.78175 6.35375L8.03175 1.85375C8.30249 1.62493 8.64552 1.49939 9 1.49939C9.35448 1.49939 9.69751 1.62493 9.96825 1.85375L15.2183 6.35375C15.3849 6.4946 15.5188 6.67011 15.6107 6.86804C15.7025 7.06597 15.7501 7.28155 15.75 7.49975V14.2497C15.75 14.6476 15.592 15.0291 15.3107 15.3104C15.0294 15.5917 14.6478 15.7497 14.25 15.7497H3.75C3.35218 15.7497 2.97064 15.5917 2.68934 15.3104C2.40804 15.0291 2.25 14.6476 2.25 14.2497V7.49975Z" stroke-width="1.6" stroke-linecap="round" stroke="#EDF2F5"/>
-                        </svg>
-                        Base Point (Go Home)
-                    </button>
-                    <p class="note note--locked">
+                    <p class="nav-description">Preview a route on the saved map. The robot does not follow it.</p>
+                    <div id="nav-destination" class="nav-destination" hidden>
+                        <p class="mono" id="goal-coordinates">No selected destination.</p>
+                        <button class="btn btn--wide" id="send-goal" type="button" disabled>Calculate route</button>
+                    </div>
+                    <p class="note note--locked" role="status">
                         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
                             <path d="M3.79167 5.41657V3.79144C3.79167 3.07308 4.07701 2.38415 4.58492 1.8762C5.09283 1.36825 5.78171 1.08289 6.5 1.08289C7.2183 1.08289 7.90717 1.36825 8.41508 1.8762C8.92299 2.38415 9.20833 3.07308 9.20833 3.79144V5.41657M3.79167 5.41657H2.70833C2.11002 5.41657 1.625 5.90163 1.625 6.49999V10.8337C1.625 11.432 2.11002 11.9171 2.70833 11.9171H10.2917C10.89 11.9171 11.375 11.432 11.375 10.8337V6.49999C11.375 5.90163 10.89 5.41657 10.2917 5.41657H9.20833M3.79167 5.41657H9.20833M7.04167 8.66683C7.04167 8.966 6.79915 9.20854 6.5 9.20854C6.20085 9.20854 5.95833 8.966 5.95833 8.66683C5.95833 8.36765 6.20085 8.12512 6.5 8.12512C6.79915 8.12512 7.04167 8.36765 7.04167 8.66683Z" stroke-width="1.6" stroke-linecap="round" stroke="#7C8C97"/>
                         </svg>
-                        <span id="nav-note">In demo mode, commands cannot be sent. A live robot connection is required.</span>
+                        <span id="nav-note">Live Mode is required to calculate a route.</span>
                     </p>
+                </section>
+
+                <!--
+                    Stationary Nav2 action verification, phase 1 only: the
+                    robot is expected to sit still with the physical motor
+                    power disconnected. The panel stays hidden until the
+                    telemetry packet carries a navigation block; the logic
+                    lives in src/workspace-navigation.js. It never paints a
+                    motor-ready state - the operator has to confirm the
+                    disconnected power supply for every start.
+                -->
+                <section class="card panel panel--drive" id="stationary-nav-panel" aria-labelledby="stationary-nav-title" hidden>
+                    <div class="panel-heading">
+                        <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true">
+                            <path d="M2.125 7.79111L15.5833 1.41611L9.20833 14.8744L7.79167 9.20777L2.125 7.79111Z" stroke-width="1.6" stroke-linecap="round" stroke="#E4B96D"/>
+                        </svg>
+                        <h2 id="stationary-nav-title">Stationary Nav2 Test</h2>
+                        <span class="badge badge--demo drive-mode">NO MOTOR POWER</span>
+                    </div>
+                    <p class="drive-warning">
+                        <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
+                            <path d="M6.5 4.33333V7.04167M6.5 9.20833H6.50542M11.375 11.375H1.625L6.5 1.625L11.375 11.375Z" stroke-width="1.6" stroke-linecap="round" stroke="#E4B96D"/>
+                        </svg>
+                        <span>Action verification only. Leave the robot standing still with the physical motor power disconnected from both drive motors for the whole test.</span>
+                    </p>
+                    <dl class="robot-telemetry mono">
+                        <div><dt>Action</dt><dd id="stationary-nav-state">—</dd></div>
+                        <div><dt>Target</dt><dd id="stationary-nav-target">No destination.</dd></div>
+                        <div><dt>Map</dt><dd id="stationary-nav-map">No map revision yet.</dd></div>
+                        <div><dt>Pose</dt><dd id="stationary-nav-pose">No authoritative pose.</dd></div>
+                    </dl>
+                    <label class="drive-confirm" for="stationary-nav-confirm">
+                        <input type="checkbox" id="stationary-nav-confirm" disabled>
+                        <span id="stationary-nav-confirm-text">Motor power is physically disconnected from both drive motors for this test.</span>
+                    </label>
+                    <button class="btn btn--wide" id="stationary-nav-start" type="button" disabled>Start stationary Nav2 test</button>
+                    <button class="btn btn--wide" id="stationary-nav-stop" type="button" disabled>Stop stationary Nav2 test</button>
+                    <p class="note note--plain drive-status" id="stationary-nav-note" role="status" aria-live="polite" aria-atomic="true">Waiting for the robot's navigation status.</p>
+                    <p class="note note--plain">One Nav2 action per start, plus a short lease keepalive while this page stays focused. Ending the keepalive always sends Stop; Calculate route stays plan-only.</p>
                 </section>
             </aside>
         </main>
@@ -274,12 +379,18 @@
             <span class="status-right mono" id="status-right">ROS /scan · Live data stream disabled</span>
         </footer>
     </div>
-    <script src="js/roslib.min.js"></script>
     <script src="src/session.js"></script>
     <script src="src/scan-points.js"></script>
+    <script src="src/workspace-manual-control.js"></script>
+    <script src="src/live-map.js"></script>
+    <script src="src/workspace-preview.js"></script>
+    <script src="src/workspace-frames.js"></script>
+    <script src="src/workspace-navigation.js"></script>
+    <script src="src/workspace-live.js"></script>
     <script src="src/app.js"></script>
     <script src="src/maps-data.js"></script>
     <script src="src/map-storage.js"></script>
+    <script src="src/map-library.js"></script>
     <script src="src/workspace-map.js"></script>
 </body>
 </html>

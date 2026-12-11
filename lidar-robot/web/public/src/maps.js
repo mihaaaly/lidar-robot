@@ -1,26 +1,24 @@
 /* ------------------------------------------------------------------
    LiDAR Autonomous Robot · Map selection (main screen)
 
-   Renders the demo map library from window.MAP_LIBRARY, keeps the
-   selected-map panel in sync and stores the selection in localStorage.
-
-   ⚠️  DEMO ONLY: there is no robot behind this screen. "Open in Sensor
-   Workspace" only stores the choice and navigates to workspace.html.
+   Renders the server catalog or static demo and keeps the selected-map
+   panel in sync. Opening the workspace stores the choice, not a robot command.
    ------------------------------------------------------------------ */
-/* global window, document, MAP_LIBRARY */
+/* global window, document */
 (function (window, document) {
     "use strict";
 
     var SVG_NS = "http://www.w3.org/2000/svg";
-    var library = window.MAP_LIBRARY || { maps: [] };
-    var maps = (library.maps || []).slice();
+    var serverCatalog = window.MapLibrary.usesServer();
+    var maps = [];
     var HERO_LABEL_OFFSET = 9;
     var TOAST_MS = 4200;
 
     var state = {
         query: "",
         filter: "all",
-        sort: "updated",
+        sort: serverCatalog ? "name" : "updated",
+        catalogReady: false,
         view: "grid",
         selectedId: null
     };
@@ -29,6 +27,15 @@
 
     var els = {
         grid: document.getElementById("map-grid"),
+        catalogStatus: document.getElementById("catalog-status"),
+        catalogMessage: document.getElementById("catalog-message"),
+        retry: document.getElementById("catalog-retry"),
+        signIn: document.getElementById("catalog-sign-in"),
+        librarySource: document.getElementById("library-source"),
+        libraryNote: document.getElementById("library-note"),
+        searchLabel: document.getElementById("map-search-label"),
+        context: document.getElementById("map-context"),
+        contextNote: document.getElementById("context-note"),
         empty: document.getElementById("map-empty"),
         clearSearch: document.getElementById("clear-search"),
         search: document.getElementById("map-search"),
@@ -333,7 +340,8 @@
         var query = state.query.trim().toLowerCase();
         var list = maps.filter(function (map) {
             var matchesFilter = state.filter !== "recent" || map.recent;
-            var haystack = (map.name + " " + map.id).toLowerCase();
+            var secondary = serverCatalog ? map.file.name : map.id;
+            var haystack = (map.name + " " + secondary).toLowerCase();
 
             return matchesFilter && (!query || haystack.indexOf(query) !== -1);
         });
@@ -376,16 +384,6 @@
         card.setAttribute("aria-selected", "false");
         card.tabIndex = -1;
 
-        preview.className = "map-preview";
-        svg.setAttribute("role", "img");
-        svg.setAttribute("aria-label", "Occupancy map preview of " + map.name);
-        renderGeometry(svg, cardGeometry(map));
-        preview.appendChild(svg);
-
-        idChip.className = "map-id mono";
-        idChip.textContent = map.id;
-        preview.appendChild(idChip);
-
         mark.className = "map-select-mark";
         mark.setAttribute("aria-hidden", "true");
         check.src = "assets/icons/check.svg";
@@ -393,34 +391,53 @@
         check.width = 14;
         check.height = 14;
         mark.appendChild(check);
-        preview.appendChild(mark);
+
+        if (!serverCatalog) {
+            preview.className = "map-preview";
+            svg.setAttribute("role", "img");
+            svg.setAttribute("aria-label", "Occupancy map preview of " + map.name);
+            renderGeometry(svg, cardGeometry(map));
+            preview.appendChild(svg);
+
+            idChip.className = "map-id mono";
+            idChip.textContent = map.id;
+            preview.appendChild(idChip);
+            preview.appendChild(mark);
+            card.appendChild(preview);
+        } else {
+            card.classList.add("map-card--catalog");
+            card.appendChild(mark);
+        }
 
         info.className = "map-info";
         nameRow.className = "map-name-row";
         name.textContent = map.name;
         cardState.className = "map-state mono";
-        cardState.textContent = "SAMPLE MAP";
+        cardState.textContent = serverCatalog ? "" : "SAMPLE MAP";
         nameRow.appendChild(name);
         nameRow.appendChild(cardState);
 
         props.className = "map-props mono";
-        area.className = "map-area";
-        area.textContent = map.area;
-        separator.className = "map-sep";
-        separator.setAttribute("aria-hidden", "true");
-        resolution.textContent = map.resolution;
-        props.appendChild(area);
-        props.appendChild(separator);
-        props.appendChild(resolution);
-
-        updated.className = "map-updated";
-        updated.textContent = map.updated;
-
         info.appendChild(nameRow);
         info.appendChild(props);
-        info.appendChild(updated);
 
-        card.appendChild(preview);
+        if (serverCatalog) {
+            props.textContent = map.file.name;
+        } else {
+            area.className = "map-area";
+            area.textContent = map.area;
+            separator.className = "map-sep";
+            separator.setAttribute("aria-hidden", "true");
+            resolution.textContent = map.resolution;
+            props.appendChild(area);
+            props.appendChild(separator);
+            props.appendChild(resolution);
+
+            updated.className = "map-updated";
+            updated.textContent = map.updated;
+            info.appendChild(updated);
+        }
+
         card.appendChild(info);
 
         return card;
@@ -428,6 +445,9 @@
 
     function markSelection() {
         var cards = els.grid.querySelectorAll(".map-card");
+        var active = Array.prototype.find.call(cards, function (card) {
+            return card.getAttribute("data-map-id") === state.selectedId;
+        }) || cards[0];
 
         Array.prototype.forEach.call(cards, function (card) {
             var selected = card.getAttribute("data-map-id") === state.selectedId;
@@ -435,11 +455,8 @@
 
             card.classList.toggle("is-selected", selected);
             card.setAttribute("aria-selected", selected ? "true" : "false");
-            card.tabIndex = selected ? 0 : -1;
-
-            if (cardState) {
-                cardState.textContent = selected ? "SELECTED" : "SAMPLE MAP";
-            }
+            card.tabIndex = card === active ? 0 : -1;
+            cardState.textContent = selected ? "SELECTED" : (serverCatalog ? "" : "SAMPLE MAP");
         });
     }
 
@@ -453,7 +470,7 @@
 
         if (!list.length) {
             els.grid.hidden = true;
-            els.empty.hidden = false;
+            els.empty.hidden = !state.catalogReady || maps.length === 0;
             return;
         }
 
@@ -472,29 +489,48 @@
     /* ------------------------------------------------------ selected panel */
 
     function updateContext(map) {
+        els.context.hidden = !map;
+        els.openWorkspace.disabled = !map;
+
+        if (!map) {
+            return;
+        }
+
         els.contextName.textContent = map.name;
+        els.metaBase.textContent = map.baseCoordinates;
+        els.fileName.textContent = map.file.name;
+
+        if (serverCatalog) {
+            return;
+        }
+
         els.contextId.textContent = map.id;
         els.contextDescription.textContent = map.description;
         els.metaArea.textContent = map.area;
         els.metaDimensions.textContent = map.dimensions;
         els.metaResolution.textContent = map.resolution;
         els.metaFrame.textContent = map.frame;
-        els.metaBase.textContent = map.baseCoordinates;
         els.metaUpdated.textContent = map.updatedShort;
-        els.fileName.textContent = map.file.name;
         els.fileFormat.textContent = map.file.format;
 
         els.contextSvg.setAttribute("aria-label", "Occupancy map preview of " + map.name);
         renderGeometry(els.contextSvg, heroGeometry(map));
     }
 
+    function storage() {
+        try {
+            return window.localStorage;
+        } catch (error) {
+            return null;
+        }
+    }
+
     function persistSelection(map) {
-        /* Storage can be blocked; the screen keeps working without it. */
-        window.MapStorage.save(window.localStorage, map);
+        return window.MapStorage.save(storage(), map);
     }
 
     function restoreSelection() {
-        var map = window.MapStorage.resolve(window.localStorage, maps);
+        var map = window.MapStorage.resolve(storage(), maps);
 
         return map ? map.id : null;
     }
@@ -520,7 +556,9 @@
     }
 
     function focusCard(id) {
-        var card = els.grid.querySelector('.map-card[data-map-id="' + id + '"]');
+        var card = Array.prototype.find.call(els.grid.querySelectorAll(".map-card"), function (option) {
+            return option.getAttribute("data-map-id") === id;
+        });
 
         if (card) {
             card.focus();
@@ -621,13 +659,15 @@
             els.modeLabel.textContent = "Design / Mock Mode";
             els.connectionText.textContent = "Demo mode · No live connection";
             els.statusLabel.textContent = "DEMO SESSION";
-            els.statusCopy.textContent = "The displayed environment is an illustration.";
+            els.statusCopy.textContent = serverCatalog ? "Sensor data is simulated in this mode." :
+                "The displayed environment is an illustration.";
             els.statusRight.textContent = "ROS /scan · Live data stream disabled";
         } else {
             els.modeLabel.textContent = "Live Mode";
             els.connectionText.textContent = "Live mode · Connects in the workspace";
             els.statusLabel.textContent = "LIVE OFFLINE";
-            els.statusCopy.textContent = "No robot connected. The map library stays illustrative.";
+            els.statusCopy.textContent = serverCatalog ? "No live sensor connection on this screen." :
+                "No robot connected. The map library stays illustrative.";
             els.statusRight.textContent = "ROS /scan · Waiting for the workspace";
         }
     }
@@ -685,25 +725,56 @@
 
     /* ---------------------------------------------------------------- init */
 
-    function init() {
-        var total = maps.length;
-        var recent = maps.filter(function (map) {
-            return map.recent;
-        }).length;
-        var saved = restoreSelection();
+    function catalogStatus(message, action) {
+        els.catalogStatus.hidden = !message;
+        els.catalogMessage.textContent = message;
+        els.retry.hidden = action !== "retry";
+        els.signIn.hidden = action !== "sign-in";
+    }
 
-        state.selectedId = saved || (maps.length ? maps[0].id : null);
+    async function loadCatalog() {
+        state.catalogReady = false;
+        catalogStatus("Loading maps…");
 
-        els.libraryCount.textContent = pad2(total) + " MAPS";
-        els.countAll.textContent = String(total);
-        els.countRecent.textContent = String(recent);
-
-        renderGrid();
-
-        if (state.selectedId) {
-            updateContext(findMap(state.selectedId));
+        try {
+            maps = await window.MapLibrary.load();
+        } catch (error) {
+            if (error.code === "authentication_required") {
+                catalogStatus("Your session has ended. Sign in to load saved maps.", "sign-in");
+            } else {
+                catalogStatus("Could not load the map catalog.", "retry");
+            }
+            return;
         }
 
+        state.catalogReady = true;
+        if (serverCatalog) {
+            maps.sort(function (a, b) { return a.name.localeCompare(b.name); });
+        }
+        state.selectedId = restoreSelection() || (maps.length ? maps[0].id : null);
+        els.libraryCount.textContent = pad2(maps.length) + " MAPS";
+        els.countAll.textContent = String(maps.length);
+        els.countRecent.textContent = String(maps.filter(function (map) { return map.recent; }).length);
+        catalogStatus(maps.length ? "" : "No saved maps in the catalog.");
+        renderGrid();
+        updateContext(findMap(state.selectedId));
+    }
+
+    function init() {
+        if (serverCatalog) {
+            document.body.classList.add("has-catalog");
+            els.librarySource.textContent = "Saved map metadata · No map preview";
+            els.libraryNote.textContent = "Read-only catalog · Selecting a map does not send commands to a robot.";
+            els.contextNote.textContent = "Opens map details only. It does not switch the robot’s active map.";
+            els.searchLabel.textContent = "Search maps by name or filename";
+            els.search.placeholder = "Search maps by name or filename…";
+            els.sort.value = "name";
+            els.sort.closest(".sort-field").hidden = true;
+            els.filterRecent.hidden = true;
+            els.importButton.hidden = true;
+        }
+
+        els.retry.addEventListener("click", loadCatalog);
         els.grid.addEventListener("click", onGridClick);
         els.grid.addEventListener("keydown", onGridKeydown);
 
@@ -757,8 +828,10 @@
         els.openWorkspace.addEventListener("click", function () {
             var map = findMap(state.selectedId);
 
-            if (map) {
-                persistSelection(map);
+            if (map && persistSelection(map)) {
+                window.location.assign("workspace.html");
+            } else if (map) {
+                showToast("Could not save the selected map. Check your browser storage and try again.");
             }
         });
 
@@ -777,6 +850,8 @@
         if (window.Session) {
             setMode(window.Session.getDemoMode());
         }
+
+        loadCatalog();
     }
 
     init();
