@@ -105,8 +105,9 @@
         /* The planner context independent of our own in-flight request, so a
            completed plan can be checked against the live map, pose and mode. */
         function planningReady(at) {
-            return ready() && mode === "planning" && !navigation.isActive() &&
-                frameOf(map) === "map" && Boolean(localization(at));
+            return packetInfo && ready() && mode === "planning" && !navigation.isActive() &&
+                frameOf(map) === "map" && Boolean(localization(at)) &&
+                (!packetInfo.navigation || packetInfo.navigation.mapRevision === mapRevision);
         }
         function canPlan(at) { return !calculating && planningReady(at); }
         /* An active stationary test owns the target, the route and the mode:
@@ -132,6 +133,12 @@
 
         function invalidateTargets(reason) {
             if (selected || plan) { note = reason; }
+            if (calculating) {
+                // Invalidate the in-flight response and let the user pick
+                // another point as soon as the replacement map is ready.
+                generation += 1;
+                calculating = false;
+            }
             selected = plan = null;
             planTarget = null;
             planEpoch = null;
@@ -300,7 +307,10 @@
                    packet that delivered /map, never from a later packet. */
                 var revision = packetInfo && packetInfo.navigation ? packetInfo.navigation.mapRevision : 0;
                 var epoch = packetInfo ? packetInfo.epoch : null;
-                if (map && (revision !== mapRevision || epoch !== mapEpoch || frameOf(map) !== frameOf(msg))) {
+                // Without a revision, another planning grid is not known to
+                // be the one used by the outstanding or plotted route.
+                var unversionedPlan = mode === "planning" && !packetInfo.navigation;
+                if (map && (unversionedPlan || revision !== mapRevision || epoch !== mapEpoch || frameOf(map) !== frameOf(msg))) {
                     invalidateTargets("The map was replaced. Select the destination again.");
                 }
                 map = msg;

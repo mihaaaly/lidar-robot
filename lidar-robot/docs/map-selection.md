@@ -117,10 +117,9 @@ window.MAP_LIBRARY = {
 | Rendezés | natív `<select>`: Last updated / Name (A–Z) / Area (largest first) |
 | Szűrők | `All maps` / `Recent`, `aria-pressed`, darabszám az adatból |
 | Grid / List | `is-list` osztály a rácson; list nézetben kompakt, 140 px magas sorok |
-| Import map | rejtett fájlválasztó + toast: a demó nem perzisztál importot |
 | Open in Sensor Workspace | Navigálás a `workspace.html`-re csak érvényes, sikeresen mentett `lidar.map` választással (mindkét módban) |
 | Sign out | `Session.logout()` → session/hint törlés → `auth.html#/auth` |
-| Mode toggle | `lidar.demoMode` írása; a feliratok/badge a választott módhoz igazodnak |
+| Szenzormód | A statikus demó mindig mintát mutat, élő kapcsoló nélkül. |
 | Betöltés | a korábbi `lidar.map` visszaolvasása; ha nincs/nem érvényes: `MAP-001` |
 
 A kiválasztás sémája:
@@ -180,7 +179,7 @@ A `workspace.html` page-context sávja (a `Sensor Workspace` cím jobb oldalán)
 | ≤ 1199 | egy oszlop: library felül, panel alatta (max. 760 px, középre igazítva) |
 | ≤ 960 | 2 oszlopos kártyarács marad |
 | ≤ 700 | 1 oszlopos kártyarács, 2 oszlopos metadata |
-| ≤ 620 | tördelt legend, teljes szélességű import gomb, list nézet oszlopba fordul |
+| ≤ 620 | tördelt legend, a lista nézet oszlopba fordul |
 
 A header/page-context/footer tördelése a `style.css` meglévő media query-jeiből
 jön, ezért a főképernyő ugyanazt a viselkedést örökli.
@@ -212,6 +211,6 @@ Funkcionális ellenőrzés (headless Chromium, CDP):
 
 1. Valódi térképkönyvtár: a `maps-data.js` cseréje a robotról jövő
    `map_server` listára / Node-RED SQLite `maps` táblára (lásd `interface.md`).
-2. Feltöltés: az `Import map` bekötése (YAML + PGM validáció, mentés a robotra).
+2. Feltöltés: térképimport (YAML + PGM validáció, mentés a robotra).
 3. A scan-pontok generálása helyett élő `/scan` alapú előnézet, ha lesz valós
    ROS kapcsolat.

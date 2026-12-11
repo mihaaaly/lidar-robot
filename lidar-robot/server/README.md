@@ -12,8 +12,9 @@ files from `../web/public`, and gates the protected pages server-side.
   `TRUST_PROXY` are ready for a future Nginx + TLS reverse proxy.
 
 The static demo (`webui.service`, `python3 -m http.server`) still works and does
-not need this service; the demo login is client-side only. In server mode the
-`lidar_backend=1` cookie tells the frontend to use this API.
+not need this service; the demo login is client-side only. Node marks the HTML
+it serves so the frontend knows to use the real API. API failures never switch
+a Node-served page to demo authentication.
 
 ---
 
@@ -50,15 +51,17 @@ AUTH_PORT=8787 AUTH_DB_PATH=/tmp/lidar-dev/auth.db \
    Restart the fixture and click **Retry** to restore the catalog.
 4. For the independent static demo, serve `lidar-robot/web/public` with
    `python3 -m http.server 8080 --bind 127.0.0.1` and sign in at
-   `http://127.0.0.1:8080/auth.html#/auth` in a fresh browser profile. The four
-   bundled maps appear without a catalog API request.
+   `http://127.0.0.1:8080/auth.html#/auth` with sample credentials. The four
+   bundled maps and the sample radar appear without API requests. Use a
+   separate hostname or browser profile if hosting anything less trusted:
+   browsers share cookies across ports on the same host.
 
 ## Quality gate
 
 ```bash
 npm test          # node:test, temp DBs (touches no real data)
 npm run coverage  # same tests + 90% line / 75% branch thresholds (fails below)
-npm run check     # node --check on every source and test file
+npm run check     # syntax checks for the server, browser scripts and tests
 npm run typecheck # tsc -p . (checkJs, strictNullChecks) — needs tsc installed
 ```
 
@@ -91,6 +94,14 @@ node --check server.js
 
 Tests use `node:test` and the built-in `fetch`; they need no dependencies and
 write their temp databases outside `server/data`.
+
+The optional Chromium smoke tests cover auth, offline and demo modes, and
+Workspace behavior using local fixtures (no Pi, ROS, or motors). With an
+existing `playwright-core` installation and its Chromium binaries, run:
+
+```bash
+PLAYWRIGHT_CORE=/absolute/path/to/playwright-core npm run test:browser
+```
 
 ---
 
@@ -196,7 +207,7 @@ upstream unavailable.
 | :--- | :---: | :--- | :--- |
 | `lidar_session` | yes | remember: 7 days; else session cookie | Raw session token (32 bytes base64url). |
 | `lidar_auth` | no | remaining TTL; session cookie when not remembered | Readable hint for the frontend guard. |
-| `lidar_backend` | no | 1 day, refreshed on every response | Marks server mode. |
+| `lidar_backend` | no | 1 day, refreshed on every response | Legacy marker; frontend mode is determined by the served HTML. |
 
 All cookies are host-only, `Path=/`, `SameSite=Lax`; `Secure` follows
 `COOKIE_SECURE`. The raw token is never stored in the database (only its

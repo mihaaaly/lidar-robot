@@ -52,7 +52,8 @@
         statusRight: document.getElementById("status-right"),
         radarBadge: document.getElementById("radar-badge"),
         dataSourceText: document.getElementById("data-source-text"),
-        signOut: document.getElementById("sign-out")
+        signOut: document.getElementById("sign-out"),
+        signOutError: document.getElementById("sign-out-error")
     };
 
     function scaled(value, origin, zoom) {
@@ -276,7 +277,13 @@
         renderRadar();
     }
 
+    var serverMode = window.Session.hasBackend();
+    elements.modeToggle.hidden = !serverMode;
+    if (!serverMode) {
+        document.getElementById("nav-note").textContent = "The static demo has no route planner.";
+    }
     elements.modeToggle.addEventListener("click", function () {
+        if (!serverMode) { return; }
         var nextDemo = elements.modeToggle.getAttribute("aria-checked") !== "true";
 
         setMode(nextDemo);
@@ -286,66 +293,25 @@
         }
     });
 
-    if (elements.signOut) {
-        elements.signOut.addEventListener("click", function () {
-            var previousDemoMode = isDemo;
-            var finished = false;
-            var failed = false;
-            var timer = null;
+    elements.signOut.addEventListener("click", async function () {
+        elements.signOutError.hidden = true;
+        elements.signOut.disabled = true;
+        elements.modeToggle.disabled = true;
+        var previousDemoMode = isDemo;
+        setMode(true);
 
-            function finishSignOut() {
-                if (finished || failed) {
-                    return;
-                }
+        if (await window.Session.logout()) {
+            window.Session.clearSession();
+            window.location.replace("auth.html#/auth");
+            return;
+        }
 
-                finished = true;
-
-                if (window.Session) {
-                    window.Session.clearSession();
-                    window.Session.clearServerHint();
-                }
-
-                window.location.replace("auth.html#/auth");
-            }
-
-            function failSignOut() {
-                if (finished || failed) {
-                    return;
-                }
-
-                failed = true;
-                elements.signOut.disabled = false;
-                elements.modeToggle.disabled = false;
-                setMode(previousDemoMode);
-                window.alert("Could not sign out. Check the connection and try again.");
-            }
-
-            setMode(true);
-            elements.signOut.disabled = true;
-            elements.modeToggle.disabled = true;
-
-            if (window.Session && typeof window.Session.logout === "function") {
-                /* Ask the server to revoke the session and clear the HttpOnly
-                   cookie. If the request fails, stay on the dashboard: clearing
-                   local state only would bounce off the server gate. */
-                timer = window.setTimeout(failSignOut, 5000);
-                window.Session.logout().then(function (ok) {
-                    window.clearTimeout(timer);
-                    if (ok) {
-                        finishSignOut();
-                    } else {
-                        failSignOut();
-                    }
-                }, function () {
-                    window.clearTimeout(timer);
-                    failSignOut();
-                });
-                return;
-            }
-
-            finishSignOut();
-        });
-    }
+        elements.signOut.disabled = false;
+        elements.modeToggle.disabled = false;
+        elements.signOutError.hidden = false;
+        elements.signOut.focus();
+        setMode(previousDemoMode);
+    });
 
     elements.zoomIn.addEventListener("click", function () {
         changeZoom(1);
@@ -416,7 +382,7 @@
 
     window.addEventListener("pagehide", live.stop);
     window.addEventListener("pageshow", function (event) {
-        if (event.persisted) { setMode(window.Session ? window.Session.getDemoMode() : true); }
+        if (event.persisted) { setMode(window.Session.getDemoMode()); }
     });
-    setMode(window.Session ? window.Session.getDemoMode() : true);
+    setMode(window.Session.getDemoMode());
 })();

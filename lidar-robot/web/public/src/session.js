@@ -5,15 +5,15 @@
 
    1. Server mode (`server/`, the Node auth service): the real gate is the
       server-side session in the HttpOnly `lidar_session` cookie. This module
-      keeps only a UX hint in localStorage/sessionStorage and detects the
-      backend through the readable `lidar_backend` cookie.
+      keeps only a UX hint in localStorage/sessionStorage. The Node service
+      marks the HTML it serves so cookies shared across ports cannot make
+      a static demo mistake itself for the backend.
    2. Static demo (python http.server / plain static hosting): there is no
       backend, so the client-side gate below is the only gate and is NOT a
       security control. Anyone can read/forge localStorage, skip the guard or
       disable JavaScript.
 
-   Storage schema (kept in sync with the inline guard in index.html —
-   if the key or the shape changes, update BOTH places):
+   Storage schema:
      lidar.session  -> { v: 1, email, name, createdAt, expiresAt, remember }
      lidar.demoMode -> "1" | "0"
    ------------------------------------------------------------------ */
@@ -24,12 +24,9 @@
     var SESSION_KEY = "lidar.session";
     var DEMO_KEY = "lidar.demoMode";
     var HINT_COOKIE = "lidar_auth";
-    var BACKEND_COOKIE = "lidar_backend";
-    var HEALTH_URL = "/api/auth/health";
     var DAY_MS = 24 * 60 * 60 * 1000;
     var REMEMBER_MS = 7 * DAY_MS;
     var SESSION_MS = 1 * DAY_MS;
-    var backendPromise = null;
 
     function store(kind) {
         try {
@@ -178,10 +175,9 @@
         return null;
     }
 
-    /* The backend sets this readable cookie on every HTML response. It never
-       contains a secret; it only tells the demo JS that a real auth API exists. */
     function hasBackend() {
-        return cookieValue(BACKEND_COOKIE) === "1";
+        var marker = window.document.querySelector('meta[name="lidar-served-by"]');
+        return !!marker && marker.content === "server";
     }
 
     /* Readable companion of the HttpOnly session cookie. The server clears it
@@ -198,113 +194,53 @@
         }
     }
 
-    function detectBackend() {
-        if (backendPromise) {
-            return backendPromise;
-        }
-
-        /* Static demo (the Raspberry Pi deployment) has no backend marker;
-           do not probe /api/auth/health there, so the console stays clean. */
-        if (!hasBackend()) {
-            backendPromise = Promise.resolve(false);
-            return backendPromise;
-        }
-
-        if (typeof window.fetch !== "function") {
-            backendPromise = Promise.resolve(false);
-            return backendPromise;
-        }
-
-        backendPromise = window.fetch(HEALTH_URL, {
-            method: "GET",
-            credentials: "same-origin",
-            headers: { Accept: "application/json" }
-        }).then(function (response) {
-            if (!response.ok) {
-                backendPromise = null;
-                return false;
-            }
-
-            return response.json().then(function (data) {
-                if (!data || data.service !== "lidar-auth") {
-                    backendPromise = null;
-                    return false;
-                }
-
-                return true;
-            }, function () {
-                backendPromise = null;
-                return false;
-            });
-        }, function () {
-            backendPromise = null;
-            return false;
-        });
-
-        return backendPromise;
-    }
-
-    function api(path, body, options) {
+    async function api(path, body, options) {
         var settings = options || {};
-        var request = {
-            method: settings.method || "POST",
-            credentials: "same-origin",
-            headers: {
-                Accept: "application/json",
-                "Content-Type": "application/json"
-            },
-            body: body === undefined ? undefined : JSON.stringify(body)
-        };
+        var controller = new AbortController();
+        var timer = window.setTimeout(function () { controller.abort(); }, settings.timeout || 10000);
 
-        if (settings.keepalive) {
-            request.keepalive = true;
-        }
-
-        if (typeof window.fetch !== "function") {
-            return Promise.reject(new Error("fetch is not available"));
-        }
-
-        return window.fetch(path, request).then(function (response) {
-            return response.text().then(function (text) {
-                var data = null;
-
-                if (text) {
-                    try {
-                        data = JSON.parse(text);
-                    } catch (error) {
-                        data = null;
-                    }
-                }
-
-                return {
-                    ok: response.ok,
-                    status: response.status,
-                    data: data,
-                    retryAfter: response.headers.get("Retry-After")
-                };
+        try {
+            var response = await window.fetch(path, {
+                method: settings.method || "POST",
+                credentials: "same-origin",
+                cache: "no-store",
+                redirect: "error",
+                keepalive: Boolean(settings.keepalive),
+                signal: controller.signal,
+                headers: body === undefined ? { Accept: "application/json" } :
+                    { Accept: "application/json", "Content-Type": "application/json" },
+                body: body === undefined ? undefined : JSON.stringify(body)
             });
-        });
+            var data = await response.json().catch(function () { return null; });
+
+            return {
+                ok: response.ok,
+                status: response.status,
+                data: data,
+                retryAfter: response.headers.get("Retry-After")
+            };
+        } finally {
+            window.clearTimeout(timer);
+        }
     }
 
     function logout() {
         if (!hasBackend()) {
-            clearServerHint();
             return Promise.resolve(true);
         }
 
-        return api("/api/auth/logout", {}, { keepalive: true }).then(function (result) {
-            clearServerHint();
-            /* An already expired server session answers 401 in some proxy
-               setups; signing out must not get stuck because of that. */
-            return result.ok || result.status === 401;
+        return api("/api/auth/logout", {}, { keepalive: true, timeout: 5000 }).then(function (result) {
+            /* An already expired server session can safely be treated as signed out. */
+            var signedOut = (result.ok && result.data && result.data.ok === true) || result.status === 401;
+            if (signedOut) { clearServerHint(); }
+            return Boolean(signedOut);
         }, function () {
-            clearServerHint();
             return false;
         });
     }
 
     function requireAuth() {
-        if (!getSession() && !hasServerHint()) {
+        if (!hasBackend() && !isAuthenticated()) {
             window.location.replace("auth.html#/auth");
             return false;
         }
@@ -313,6 +249,7 @@
     }
 
     function getDemoMode() {
+        if (!hasBackend()) { return true; }
         var storage = store("localStorage");
         var raw;
 
@@ -349,7 +286,6 @@
         key: SESSION_KEY,
         demoKey: DEMO_KEY,
         hintCookie: HINT_COOKIE,
-        backendCookie: BACKEND_COOKIE,
         getSession: getSession,
         setSession: setSession,
         clearSession: clearSession,
@@ -357,7 +293,6 @@
         hasBackend: hasBackend,
         hasServerHint: hasServerHint,
         clearServerHint: clearServerHint,
-        detectBackend: detectBackend,
         api: api,
         logout: logout,
         requireAuth: requireAuth,

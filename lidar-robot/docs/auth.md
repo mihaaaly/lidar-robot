@@ -143,20 +143,21 @@ A storage kulcsai:
 | `setSession(data, remember)` | írás; `false` storage hiba esetén |
 | `clearSession()` | mindkét storage törlése |
 | `isAuthenticated()` | `!!getSession()` |
-| `requireAuth()` | nincs session → `location.replace("auth.html#/auth")` |
+| `requireAuth()` | statikus demóban nincs helyi session → `location.replace("auth.html#/auth")`; Node módban a szerver már ellenőrzött |
 | `getDemoMode()` / `setDemoMode(v)` | demo mód, default `true` |
 
 ### Server mód (a `server/` service-szel)
 
-A mód detektálása: a `session.js` csak akkor hívja a `GET /api/auth/health`-et,
-ha a `lidar_backend=1` marker cookie jelen van, és csak akkor vált server módra,
-ha a válasz `service === "lidar-auth"`. Marker nélkül a statikus demó marad.
+A módot a kiszolgált HTML jelöli: a Node a `lidar-served-by` metaelem értékét
+`server`-re állítja, a nyers statikus HTML-ben `static` marad. Így a böngésző
+nem keveri össze ugyanazon a hoston, eltérő porton futó demót és backendet.
+A `/api/auth/health` diagnosztikai végpont; nem a kliens módváltója.
 
 | Cookie | HttpOnly | Tartalom |
 | :--- | :---: | :--- |
 | `lidar_session` | igen | nyers session token (32 byte base64url); a DB csak SHA-256 hash-t tárol |
-| `lidar_auth` | nem | `1` hint, hogy a frontend guard tudja: van server session |
-| `lidar_backend` | nem | `1` marker, 1 nap; minden válaszon frissül |
+| `lidar_auth` | nem | `1` segédjelzés a szerveres bejelentkezési folyamathoz |
+| `lidar_backend` | nem | korábbi módjelző, 1 nap; a frontend már nem ebből választ módot |
 
 Session hossz: remember be → 7 nap (cookie `Max-Age` + DB), ki → 24 óra és
 böngésző-session cookie. A lejárat **abszolút**, nincs sliding; felhasználónként
@@ -184,20 +185,15 @@ mellett `302 /`-re irányít. A statikus fájlok (`/src/*`, `/assets/*`, `/js/*`
 
 ## Dashboard guard (`index.html`, `workspace.html`)
 
-A `<head>`-ben futó, önálló inline script a body festése előtt ellenőrzi a
-sessiont, és érvénytelen/lejárt session esetén `auth.html#/auth`-ra irányít.
-Ugyanez a guard fut a főképernyőn (`index.html`) és a dashboardon
-(`workspace.html`) is.
+A két védett oldal a `<head>`-ben betölti a közös `session.js`-t. Statikus
+demóban az ottani guard a `localStorage` / `sessionStorage` sessiont ellenőrzi.
+Ez csak UX, nem biztonsági kontroll. Node módban a védett HTML-t csak érvényes
+session esetén küldi el a szerver.
 
-- A kapu a `localStorage` / `sessionStorage` session; a guard UX, nem
-  biztonsági kontroll.
-- A guard **szándékosan nem függ** a `session.js`-től (ha az 404, akkor is működik),
-  ezért a séma duplikált: a kulcs/séma változásakor **mindkét helyet** frissíteni kell.
-- A kritikus CSS inline: `html.auth-pending body { visibility: hidden; }`, hogy ne
-  villanjon fel a dashboard. A `<noscript>` látható marad
-  (`html.auth-pending noscript { visibility: visible; }`), és egy bannert mutat.
-- Érvényes session esetén az `auth.html` a `<head>`-ben azonnal `index.html`-re
-  irányít (nincs login-villanás).
+- Az inline `auth-pending` CSS elrejti az oldalt a guard befejezéséig, de a
+  JavaScriptet kérő `<noscript>` bannert nem.
+- A statikus `auth.html` érvényes helyi session esetén a `<head>`-ben
+  `index.html`-re irányít; Node módban az átirányítást a szerver végzi.
 
 ---
 
@@ -216,9 +212,9 @@ footer `DEMO SESSION` sora és a panel alatti megjegyzés kommunikálja.
 
 Server módban a `POST /api/auth/login` válasza dönt: `200` → belépés,
 `401 invalid_credentials` → „Invalid email or password.”, `429` → a `Retry-After`
-alapján „Too many attempts. Try again in N seconds.”, `400` → mezőhibák. Ha a
-`lidar_backend` marker megvan, de a health check nem válaszol, a UI
-`SERVICE_ERROR`-t mutat, és **nem** esik vissza demó loginra (biztonsági döntés).
+alapján „Too many attempts. Try again in N seconds.”, `400` → mezőhibák.
+Szerverhiba vagy időtúllépés esetén a felület hibát mutat, és **nem** esik vissza
+demó loginra.
 
 ### Register
 
@@ -228,12 +224,10 @@ alapján „Too many attempts. Try again in N seconds.”, `400` → mezőhibák
 | Email | érvényes formátum | `Enter your email address.` / `Enter a valid email address.` |
 | Password | ≥ 12 karakter, ≥ 1 szám, ≥ 1 szimbólum | `Use at least 12 characters, including a number and a symbol.` |
 | Confirm | egyezik | `Re-enter your password.` / `Passwords do not match.` |
-| Consent | kötelező | `Accept the Terms of Service and Privacy Policy to continue.` |
+| Adattárolás tudomásulvétele | kötelező, nincs előre bejelölve | `Confirm that you understand how your account details are stored.` |
 
-Sikeres regisztráció után azonnali belépés (`localStorage`, 7 nap).
-
-> A consent checkbox a **demóban alapból bejelölve** van, mert a Figma minta a
-> kitöltött állapotot mutatja. Éles bevezetésnél alapból **kikapcsolt** legyen.
+Sikeres regisztráció után azonnali belépés. Szerver módban a fiók a szerveren
+jön létre; a statikus demó csak egy helyi sessiont ment (7 nap).
 
 ### Jelszó-erősség (4 szegmens)
 
@@ -249,20 +243,17 @@ A vizuális szegmensek `aria-hidden`-ek, a felirat `role="status"` +
 `aria-live="polite"`. A meter nem blokkolja a gépelést; a beküldést a fenti
 szabály ellenőrzi.
 
-### Stub elemek
+### Elfelejtett jelszó
 
-- `Forgot password?`: fókuszálható `aria-disabled` button; kattintásra
-  „Password recovery is not available in this demo.” üzenet.
-- `Terms of Service` / `Privacy Policy`: `aria-disabled` link stub; kattintásra
-  „Not available in this demo”, és **nem** kapcsolja a checkboxot (a linkek a
-  `<label>`-en kívül vannak).
+A `Forgot password?` gomb szerver módban az adminisztrátorhoz irányít.
+A statikus demóban nincs visszaállítandó jelszó, bármilyen nem üres mintajelszó jó.
 
 ### Kijelentkezés
 
-A dashboard headerében ghost `Sign out` gomb: `Session.clearSession()` +
-hint törlés, majd `Session.logout()` (server módban `POST /api/auth/logout`,
-401 esetén is sikeresnek tekintve), végül `auth.html#/auth`. Megerősítő
-dialógus nincs. A demo mód (`lidar.demoMode`) kijelentkezéskor **megmarad**.
+A `Sign out` gomb először lezárja a szerver sessiont (`POST /api/auth/logout`;
+a 401 is lezárt sessiont jelent), majd törli a helyi sessiont és visszairányít
+az auth oldalra. Hiba esetén a felületen újra lehet próbálni. A statikus demó
+csak a saját helyi sessionjét törli. A `lidar.demoMode` beállítás megmarad.
 
 ---
 
@@ -308,11 +299,10 @@ elhagyásával), ezért nincs külön asset.
 - A statikus demó session megkerülhető; server módban a szerveroldali gate véd
   (lásd a biztonsági nyilatkozatot).
 - A 9–11 px-es label-ek kicsik; a `--text-dim` a legkisebb kontraszt (AA-n átmegy).
-- A `Forgot password?` stub; a jelszó-reset jelenleg admin CLI
+- A jelszó-reset jelenleg admin CLI
   (`bin/users.js passwd`), e-mail alapú reset nincs.
 - Nincs profil / fióktörlés UI, nincs 2FA/OAuth/meghívás; a fiókokat a CLI kezeli.
 - A `rosbridge` (9090) és a Node-RED (1880) nincs a session mögé téve.
-- A consent pre-checked a demóban (élesben unchecked).
 - `axe-core` egyetlen `region` (moderate) jelzést ad: a `page-context` sor
   (breadcrumb + Documentation link) landmarkon kívül van, mert a terv
   `<header>` / `<main>` / `<footer>` vázat ír elő. Ha kell, egy

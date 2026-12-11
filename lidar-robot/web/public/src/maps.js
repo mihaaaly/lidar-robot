@@ -47,8 +47,6 @@
         libraryCount: document.getElementById("library-count"),
         viewGrid: document.getElementById("view-grid"),
         viewList: document.getElementById("view-list"),
-        importButton: document.getElementById("import-map"),
-        fileInput: document.getElementById("map-file"),
         openWorkspace: document.getElementById("open-workspace"),
         contextSvg: document.getElementById("context-map-svg"),
         contextName: document.getElementById("context-name"),
@@ -672,55 +670,17 @@
         }
     }
 
-    function signOut() {
-        var finished = false;
-        var failed = false;
-        var timer = null;
-
-        function finish() {
-            if (finished || failed) {
-                return;
-            }
-
-            finished = true;
-
-            if (window.Session) {
-                window.Session.clearSession();
-                window.Session.clearServerHint();
-            }
-
-            window.location.replace("auth.html#/auth");
-        }
-
-        function fail() {
-            if (finished || failed) {
-                return;
-            }
-
-            failed = true;
-            els.signOut.disabled = false;
-            showToast("Could not sign out. Check the connection and try again.");
-        }
-
+    async function signOut() {
         els.signOut.disabled = true;
-
-        if (window.Session && typeof window.Session.logout === "function") {
-            timer = window.setTimeout(fail, 5000);
-            window.Session.logout().then(function (ok) {
-                window.clearTimeout(timer);
-                if (ok) {
-                    finish();
-                } else {
-                    fail();
-                }
-            }, function () {
-                window.clearTimeout(timer);
-                fail();
-            });
+        if (await window.Session.logout()) {
+            window.Session.clearSession();
+            window.location.replace("auth.html#/auth");
             return;
         }
 
-        finish();
+        els.signOut.disabled = false;
+        els.signOut.focus();
+        showToast("Could not sign out. Check the connection and try again.");
     }
 
     /* ---------------------------------------------------------------- init */
@@ -771,7 +731,6 @@
             els.sort.value = "name";
             els.sort.closest(".sort-field").hidden = true;
             els.filterRecent.hidden = true;
-            els.importButton.hidden = true;
         }
 
         els.retry.addEventListener("click", loadCatalog);
@@ -811,20 +770,6 @@
             setView("list");
         });
 
-        els.importButton.addEventListener("click", function () {
-            els.fileInput.click();
-        });
-
-        els.fileInput.addEventListener("change", function () {
-            var file = els.fileInput.files && els.fileInput.files[0];
-
-            if (file) {
-                showToast("Demo mode — \u201c" + file.name + "\u201d was not imported. The map library is read-only.");
-            }
-
-            els.fileInput.value = "";
-        });
-
         els.openWorkspace.addEventListener("click", function () {
             var map = findMap(state.selectedId);
 
@@ -837,19 +782,14 @@
 
         els.signOut.addEventListener("click", signOut);
 
+        els.modeToggle.hidden = !serverCatalog;
         els.modeToggle.addEventListener("click", function () {
+            if (!serverCatalog) { return; }
             var nextDemo = els.modeToggle.getAttribute("aria-checked") !== "true";
-
             setMode(nextDemo);
-
-            if (window.Session) {
-                window.Session.setDemoMode(nextDemo);
-            }
+            window.Session.setDemoMode(nextDemo);
         });
-
-        if (window.Session) {
-            setMode(window.Session.getDemoMode());
-        }
+        setMode(!serverCatalog || window.Session.getDemoMode());
 
         loadCatalog();
     }

@@ -194,13 +194,13 @@ server-side session when the Node service is running. Without the service
 | Auth API + server-side gate | `server/app.js`, `server/lib/*` |
 | Admin CLI (accounts, passwords, backups) | `server/bin/users.js` |
 
-**Server mode (recommended).** `lidar_backend=1` marks the deployment; the
-frontend probes `/api/auth/health` and then uses the real API. The raw session
-token lives in the HttpOnly `lidar_session` cookie; the database stores only its
+**Server mode (recommended).** The Node service marks the HTML it serves so
+the frontend uses the real API, even when that API is temporarily unavailable.
+The raw session token lives in the HttpOnly `lidar_session` cookie; the database stores only its
 SHA-256 hash. Passwords use scrypt (N=16384, r=8, p=1). Remember-me sessions
 last 7 days, other sessions 24 hours, with absolute expiry (no sliding) and at
-most 10 sessions per user. `lidar_auth=1` is the readable hint cookie used by
-the guards.
+most 10 sessions per user. `lidar_auth=1` is a readable hint for the sign-in flow,
+not a replacement for the server-side session.
 
 ```bash
 # local development

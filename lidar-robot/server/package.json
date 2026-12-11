@@ -12,8 +12,9 @@
     "start": "node server.js",
     "test": "node --test test/*.test.js",
     "test:api": "node --test test/api.test.js",
+    "test:browser": "node --test test/*-browser.cjs",
     "coverage": "node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-branches=75 test/*.test.js",
-    "check": "for f in server.js app.js lib/*.js bin/*.js test/*.js; do node --check \"$f\" || exit 1; done",
+    "check": "for f in server.js app.js lib/*.js bin/*.js test/*.js test/*.cjs ../web/public/src/*.js; do node --check \"$f\" || exit 1; done",
     "typecheck": "tsc -p ."
   }
 }

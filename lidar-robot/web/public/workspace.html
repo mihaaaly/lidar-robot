@@ -4,86 +4,26 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
+    <meta name="lidar-served-by" content="static">
     <title>LiDAR Autonomous Robot · Sensor Workspace</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="src/style.css">
+    <link rel="stylesheet" href="src/style.css?v=2">
     <style>
         /* Critical: hide the dashboard until the demo guard has run. */
         html.auth-pending body { visibility: hidden; }
         html.auth-pending noscript { visibility: visible; }
     </style>
+    <script src="src/session.js?v=2"></script>
     <script>
-        /*
-          Client-side session guard.
-
-          In the local backend deployment the real gate is server-side: the
-          Node service only serves this file when the HttpOnly session cookie
-          is valid. This inline guard is the fallback UX gate for the static
-          demo deployment on the Raspberry Pi.
-
-          ⚠️  The static demo guard is NOT a security control: anyone can skip
-          it by disabling JS or editing storage. Real protection is the
-          server-side session (HttpOnly cookie, hashed passwords, rate limit).
-
-          Deliberately standalone (does not load session.js) so a missing
-          script cannot lock the dashboard out. The schema is duplicated in
-          src/session.js — if the key or shape changes, update BOTH places.
-        */
-        (function () {
-            var KEY = "lidar.session";
-            var HINT = "lidar_auth";
-
-            function read(store) {
-                try {
-                    var raw = store.getItem(KEY);
-                    var session;
-
-                    if (!raw) {
-                        return null;
-                    }
-
-                    session = JSON.parse(raw);
-
-                    if (!session || typeof session.email !== "string") {
-                        return null;
-                    }
-
-                    if (session.expiresAt && session.expiresAt <= Date.now()) {
-                        store.removeItem(KEY);
-                        return null;
-                    }
-
-                    return session;
-                } catch (error) {
-                    return null;
-                }
-            }
-
-            function hasHintCookie() {
-                try {
-                    return new RegExp("(?:^|;\\s*)" + HINT + "=1(?:;|$)").test(document.cookie || "");
-                } catch (error) {
-                    return false;
-                }
-            }
-
-            var ok = false;
-
-            try {
-                ok = !!(read(window.localStorage) || read(window.sessionStorage) || hasHintCookie());
-            } catch (error) {
-                ok = false;
-            }
-
-            if (!ok) {
-                window.location.replace("auth.html#/auth");
-                return;
-            }
-
+        /* Node has already gated this page. On a static host this is only a
+           demo UX guard, never a security boundary. */
+        if (!window.Session) {
+            window.location.replace("auth.html#/auth");
+        } else if (window.Session.requireAuth()) {
             document.documentElement.classList.remove("auth-pending");
-        })();
+        }
     </script>
 </head>
 <body>
@@ -108,7 +48,7 @@
             </div>
 
             <div class="header-controls">
-                <button class="mode-control" id="mode-toggle" type="button" role="switch" aria-checked="true">
+                <button class="mode-control" id="mode-toggle" type="button" role="switch" aria-label="Demo mode" aria-checked="true" hidden>
                     <span class="mode-label" id="mode-label">Design / Mock Mode</span>
                     <span class="switch" aria-hidden="true"><span class="switch-knob"></span></span>
                 </button>
@@ -119,6 +59,7 @@
                 <button class="sign-out" id="sign-out" type="button">Sign out</button>
             </div>
         </header>
+        <p class="notice-banner" id="sign-out-error" role="alert" hidden>Could not sign out. Check the connection and try again.</p>
 
         <div class="workspace-heading">
             <div class="workspace-title">
@@ -131,7 +72,8 @@
                     <span class="workspace-map-name" id="workspace-map-name">Loading maps…</span>
                     <span class="workspace-map-id mono" id="workspace-map-id"></span>
                     <span class="workspace-map-facts mono" id="workspace-map-facts"></span>
-                    <a class="workspace-map-link" id="workspace-map-link" href="./" hidden>Choose map</a>
+                    <a class="workspace-map-link" id="workspace-map-link" href="./">Browse maps</a>
+                    <button class="workspace-map-link" id="workspace-map-retry" type="button" hidden>Retry catalog</button>
                 </div>
                 <div class="data-source">
                     <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
@@ -317,7 +259,7 @@
                         </svg>
                         <h2 id="navigation-title">Route Planning</h2>
                     </div>
-                    <p class="nav-description">Preview a route on the saved map. The robot does not follow it.</p>
+                    <p class="nav-description">Preview a route on the map loaded by the robot. Calculating a route does not move it.</p>
                     <div id="nav-destination" class="nav-destination" hidden>
                         <p class="mono" id="goal-coordinates">No selected destination.</p>
                         <button class="btn btn--wide" id="send-goal" type="button" disabled>Calculate route</button>
@@ -379,19 +321,18 @@
             <span class="status-right mono" id="status-right">ROS /scan · Live data stream disabled</span>
         </footer>
     </div>
-    <script src="src/session.js"></script>
     <script src="src/scan-points.js"></script>
     <script src="src/workspace-manual-control.js"></script>
     <script src="src/live-map.js"></script>
     <script src="src/workspace-preview.js"></script>
     <script src="src/workspace-frames.js"></script>
     <script src="src/workspace-navigation.js"></script>
-    <script src="src/workspace-live.js"></script>
-    <script src="src/app.js"></script>
+    <script src="src/workspace-live.js?v=2"></script>
+    <script src="src/app.js?v=2"></script>
     <script src="src/maps-data.js"></script>
     <script src="src/map-storage.js"></script>
     <script src="src/map-library.js"></script>
-    <script src="src/workspace-map.js"></script>
+    <script src="src/workspace-map.js?v=2"></script>
 </body>
 </html>
 

@@ -20,6 +20,8 @@ function mockRobot() {
     let epoch = 0;
     let starting = 0;
     let offline = false;
+    let planningWidth = 20;
+    let publishMap = false;
     const plans = [];
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, "http://127.0.0.1");
@@ -50,8 +52,9 @@ function mockRobot() {
         const put = (topic, msg) => messages.push({ topic, msg });
         const id = "mock-" + epoch;
         if (mode !== "idle") {
-            if (url.searchParams.get("epoch") !== id) {
-                const width = mode === "mapping" ? 24 : 20;
+            if (url.searchParams.get("epoch") !== id || publishMap) {
+                publishMap = false;
+                const width = mode === "mapping" ? 24 : planningWidth;
                 put("/map", { header, info: { width, height: 20, resolution: 0.2,
                     origin: { position: { x: -2, y: -2, z: 0 }, orientation } }, data: Array(width * 20).fill(0) });
                 put("/tf_static", { transforms: [tf("base_link", "laser"), tf("base_link", "imu_link")] });
@@ -65,7 +68,11 @@ function mockRobot() {
         const state = mode === "idle" ? "idle" : starting-- > 0 ? "starting" : "ready";
         return answer({ configured: true, epoch: id, revision: ++revision, mode, state, messages });
     });
-    return { server, plans, setOffline(value) { offline = value; } };
+    return {
+        server, plans,
+        setOffline(value) { offline = value; },
+        replacePlanningMap() { planningWidth = 22; publishMap = true; }
+    };
 }
 
 async function main() {
@@ -124,6 +131,12 @@ async function main() {
         assert.deepEqual(Object.keys(robot.plans[0]).sort(), ["x", "y"]);
         assert.equal(await page.locator("[data-drive], #workspace-stop, #go-home").count(), 0);
         assert.ok(await page.locator("#manual-forward").isDisabled());
+
+        // Preview-only telemetry has no navigation block/map revision.
+        robot.replacePlanningMap();
+        await page.waitForFunction(() => /22 × 20/.test(document.getElementById("view-origin").textContent));
+        assert.match(await page.locator("#nav-note").textContent(), /map was replaced/);
+        assert.equal(await page.locator("#send-goal").isDisabled(), true);
         await page.getByRole("button", { name: "Sensors off" }).click();
         await page.waitForFunction(() => /No map received/.test(document.getElementById("view-origin").textContent));
         const strokes = await page.evaluate(() => window.dashedRoutes);

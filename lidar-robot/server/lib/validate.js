@@ -21,7 +21,7 @@ const MESSAGES = {
     emailInvalid: "Enter a valid email address.",
     passwordEmpty: "Enter your password.",
     passwordWeak: "Use at least 12 characters, including a number and a symbol.",
-    consent: "Accept the Terms of Service and Privacy Policy to continue."
+    consent: "Confirm that you understand how your account details are stored."
 };
 
 function normalizeEmail(value) {

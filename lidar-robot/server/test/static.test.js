@@ -29,8 +29,9 @@ function createFixture() {
     fs.mkdirSync(path.join(root, "js"));
     fs.mkdirSync(path.join(root, "mock"));
     fs.writeFileSync(path.join(root, "index.html"), "<!doctype html><title>Map Selection</title>");
-    fs.writeFileSync(path.join(root, "workspace.html"), "<!doctype html><title>Sensor Workspace</title>");
-    fs.writeFileSync(path.join(root, "auth.html"), "<!doctype html><title>Sign in</title>");
+    const marker = '<meta name="lidar-served-by" content="static">';
+    fs.writeFileSync(path.join(root, "workspace.html"), "<!doctype html>" + marker + "<title>Sensor Workspace</title>");
+    fs.writeFileSync(path.join(root, "auth.html"), "<!doctype html>" + marker + "<title>Sign in</title>");
     fs.writeFileSync(path.join(root, "src", "app.js"), "console.log('app');\n");
     fs.writeFileSync(path.join(root, "src", "app.xyz"), "unknown extension\n");
     fs.writeFileSync(path.join(root, "src", ".hidden.js"), "dotfile\n");
@@ -138,6 +139,7 @@ test("the protected pages are served with a valid session and refresh the hint",
     assert.equal(res.getHeader("content-type"), "text/html; charset=utf-8");
     assert.equal(res.getHeader("cache-control"), "no-store");
     assert.match(String(res.body), /Sensor Workspace/);
+    assert.match(String(res.body), /name="lidar-served-by" content="server"/);
 
     const setCookies = setCookieList(res);
 
@@ -189,6 +191,10 @@ test("/auth.html is public without a session", async function (t) {
     assert.equal(res.statusCode, 200);
     assert.match(String(res.body), /Sign in/);
     assert.equal(res.getHeader("cache-control"), "no-store");
+    assert.match(String(res.body), /name="lidar-served-by" content="server"/);
+    const head = await call(fixture, { pathname: "/auth.html", method: "HEAD" });
+    assert.equal(head.body, null);
+    assert.equal(Number(head.getHeader("content-length")), res.body.length);
 });
 
 test("/auth.html redirects with a session and the hint cookie", async function (t) {

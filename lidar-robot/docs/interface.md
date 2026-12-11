@@ -125,10 +125,9 @@ API (`/api/auth/health`, `/register`, `/login`, `/session`, `/logout`), a
 cookie-k (`lidar_session`, `lidar_auth`, `lidar_backend`) és a státuszkódok:
 [`auth.md`](auth.md) és [`../server/README.md`](../server/README.md).
 
-A frontend csak akkor vált szerver-módra, ha a `lidar_backend=1` marker cookie
-megvan **és** a `/api/auth/health` válasza `{"service":"lidar-auth"}`. Ha a marker
-megvan, de a health elhal, a UI hibát mutat és **nem** esik vissza demo loginra —
-ez szándékos biztonsági döntés.
+A szerveres módot a Node által kiszolgált HTML `lidar-served-by` metaeleme
+jelöli. Az auth API hibája esetén a felület **nem** esik vissza demó loginra.
+A statikus demó nem hív auth vagy robot API-t.
 
 ## 6. Hogyan ellenőrizd a szerződést
 

@@ -335,7 +335,8 @@ async function main() {
         robot.setStartDelay(0);
         robot.setState("ready");
 
-        // A republished map invalidates the plotted destination and route.
+        // A republished map invalidates the old route request without
+        // blocking selection on the replacement map.
         robot.holdPlan();
         const mapBox = await page.locator("#live-map-canvas").boundingBox();
         await page.locator("#live-map-canvas").click({ position: { x: mapBox.width * 0.6, y: mapBox.height * 0.51 } });
@@ -344,13 +345,17 @@ async function main() {
         await waitFor(() => robot.plans.length > plansBefore, 3000, "the planner should have received the old target");
         robot.republishMap();
         await page.waitForFunction(() => /No destination/.test(document.getElementById("stationary-nav-target").textContent));
+        await page.waitForFunction(() => /24 × 20/.test(document.getElementById("view-origin").textContent));
+        assert.match(await page.locator("#nav-note").textContent(), /map/i);
+        await page.locator("#live-map-canvas").click({ position: { x: mapBox.width * 0.45, y: mapBox.height * 0.55 } });
+        await page.waitForFunction(() => !document.getElementById("send-goal").disabled);
         const delayedRoute = page.waitForResponse(response => response.url().endsWith("/api/workspace/plan"));
         robot.releasePlan();
         assert.equal((await delayedRoute).status(), 200);
-        await page.waitForFunction(() => /24 × 20/.test(document.getElementById("view-origin").textContent));
+        await page.waitForTimeout(500);
+        assert.match(await page.locator("#nav-note").textContent(), /Destination selected/);
         assert.equal(await start.isDisabled(), true);
         assert.equal(await confirm.isDisabled(), true);
-        assert.match(await page.locator("#nav-note").textContent(), /map/i);
 
         // Losing telemetry during a run requests a stop and never resumes the keepalive.
         await selectAndPlan();

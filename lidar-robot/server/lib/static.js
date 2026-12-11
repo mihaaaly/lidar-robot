@@ -18,6 +18,8 @@ const PUBLIC_PREFIXES = ["/src/", "/assets/", "/js/", "/mock/"];
 const PROTECTED_PATHS = { "/": true, "/index.html": true, "/workspace.html": true };
 const AUTH_PATH = "/auth.html";
 const FAVICON_PATH = "/favicon.ico";
+const DEMO_MARKER = '<meta name="lidar-served-by" content="static">';
+const SERVER_MARKER = '<meta name="lidar-served-by" content="server">';
 
 const MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -204,7 +206,7 @@ function createStaticHandler(config, deps) {
         });
     }
 
-    async function serveFile(req, res, pathname) {
+    async function serveFile(res, pathname, appPage = false) {
         const safe = await safeFile(config.webRoot, pathname);
 
         if ("error" in safe) {
@@ -223,6 +225,11 @@ function createStaticHandler(config, deps) {
 
         const contentType = mimeType(safe.file);
         const cacheControl = contentType.startsWith("text/html") ? "no-store" : "no-cache";
+        if (appPage) {
+            // Cookies are shared across ports. Mark the served page itself so a
+            // static demo on the same host is not mistaken for this backend.
+            body = Buffer.from(body.toString("utf8").replace(DEMO_MARKER, SERVER_MARKER), "utf8");
+        }
 
         res.statusCode = 200;
         res.setHeader("Content-Type", contentType);
@@ -287,7 +294,7 @@ function createStaticHandler(config, deps) {
             }
 
             refreshSessionCookies(res, session, token);
-            await serveFile(req, res, pathname === "/" ? "/index.html" : pathname);
+            await serveFile(res, pathname === "/" ? "/index.html" : pathname, true);
             return;
         }
 
@@ -303,11 +310,11 @@ function createStaticHandler(config, deps) {
                 }
             }
 
-            await serveFile(req, res, pathname);
+            await serveFile(res, pathname, true);
             return;
         }
 
-        await serveFile(req, res, pathname);
+        await serveFile(res, pathname);
     }
 
     return handleStatic;

@@ -4,87 +4,27 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
+    <meta name="lidar-served-by" content="static">
     <title>Map Selection · LiDAR Autonomous Robot</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="src/style.css">
-    <link rel="stylesheet" href="src/maps.css">
+    <link rel="stylesheet" href="src/style.css?v=2">
+    <link rel="stylesheet" href="src/maps.css?v=2">
     <style>
         /* Critical: hide the screen until the demo guard has run. */
         html.auth-pending body { visibility: hidden; }
         html.auth-pending noscript { visibility: visible; }
     </style>
+    <script src="src/session.js?v=2"></script>
     <script>
-        /*
-          Client-side session guard.
-
-          In the local backend deployment the real gate is server-side: the
-          Node service only serves this file when the HttpOnly session cookie
-          is valid. This inline guard is the fallback UX gate for the static
-          demo deployment on the Raspberry Pi.
-
-          ⚠️  The static demo guard is NOT a security control: anyone can skip
-          it by disabling JS or editing storage. Real protection is the
-          server-side session (HttpOnly cookie, hashed passwords, rate limit).
-
-          Deliberately standalone (does not load session.js) so a missing
-          script cannot lock the screen out. The schema is duplicated in
-          src/session.js — if the key or shape changes, update BOTH places.
-        */
-        (function () {
-            var KEY = "lidar.session";
-            var HINT = "lidar_auth";
-
-            function read(store) {
-                try {
-                    var raw = store.getItem(KEY);
-                    var session;
-
-                    if (!raw) {
-                        return null;
-                    }
-
-                    session = JSON.parse(raw);
-
-                    if (!session || typeof session.email !== "string") {
-                        return null;
-                    }
-
-                    if (session.expiresAt && session.expiresAt <= Date.now()) {
-                        store.removeItem(KEY);
-                        return null;
-                    }
-
-                    return session;
-                } catch (error) {
-                    return null;
-                }
-            }
-
-            function hasHintCookie() {
-                try {
-                    return new RegExp("(?:^|;\\s*)" + HINT + "=1(?:;|$)").test(document.cookie || "");
-                } catch (error) {
-                    return false;
-                }
-            }
-
-            var ok = false;
-
-            try {
-                ok = !!(read(window.localStorage) || read(window.sessionStorage) || hasHintCookie());
-            } catch (error) {
-                ok = false;
-            }
-
-            if (!ok) {
-                window.location.replace("auth.html#/auth");
-                return;
-            }
-
+        /* Node has already gated this page. On a static host this is only a
+           demo UX guard, never a security boundary. */
+        if (!window.Session) {
+            window.location.replace("auth.html#/auth");
+        } else if (window.Session.requireAuth()) {
             document.documentElement.classList.remove("auth-pending");
-        })();
+        }
     </script>
 </head>
 <body>
@@ -109,7 +49,7 @@
             </div>
 
             <div class="header-controls">
-                <button class="mode-control" id="mode-toggle" type="button" role="switch" aria-checked="true">
+                <button class="mode-control" id="mode-toggle" type="button" role="switch" aria-label="Demo mode" aria-checked="true" hidden>
                     <span class="mode-label" id="mode-label">Design / Mock Mode</span>
                     <span class="switch" aria-hidden="true"><span class="switch-knob"></span></span>
                 </button>
@@ -140,12 +80,8 @@
                             <h2 id="library-title">Choose your environment</h2>
                             <span class="library-count mono" id="library-count">—</span>
                         </div>
-                        <p class="library-description">Select a saved map, or <a class="link-button" href="workspace.html">open the Sensor Workspace</a> without selecting one.</p>
+                        <p class="library-description">Select a saved map, or <a class="link-button" href="workspace.html">open the Sensor Workspace</a> directly.</p>
                     </div>
-                    <button class="import-button" id="import-map" type="button">
-                        <img class="icon" src="assets/icons/upload.svg" alt="" width="14" height="14">
-                        <span>Import map</span>
-                    </button>
                 </div>
 
                 <div class="library-toolbar">
@@ -305,13 +241,11 @@
         </footer>
     </div>
 
-    <input type="file" id="map-file" accept=".yaml,.yml,.pgm,.png,.json" hidden>
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="src/session.js"></script>
     <script src="src/maps-data.js"></script>
     <script src="src/map-storage.js"></script>
     <script src="src/map-library.js"></script>
-    <script src="src/maps.js"></script>
+    <script src="src/maps.js?v=2"></script>
 </body>
 </html>

@@ -6,12 +6,9 @@
    1. Server mode (local Node backend, `server/`): the form posts to
       /api/auth/login and /api/auth/register; the real session is an
       HttpOnly cookie. The localStorage entry below is only a UX hint.
-   2. Static demo mode (the Raspberry Pi deployment / any plain static
-      server): any syntactically valid email and any non-empty password
-      "signs in". The session is a client-side UX gate, never a security
-      control.
-
-   The readable `lidar_backend` cookie marks mode 1; it contains no secret.
+   2. Static demo (plain static hosting): a valid-looking email and any
+      non-empty password during login open the sample UI. The session is
+      a client-side UX gate, never a security control.
    ------------------------------------------------------------------ */
 /* global window, document */
 (function () {
@@ -115,6 +112,7 @@
         registerConfirm: document.getElementById("register-confirm"),
         registerConfirmError: document.getElementById("register-confirm-error"),
         registerConsent: document.getElementById("register-consent"),
+        registerConsentText: document.getElementById("register-consent-text"),
         registerConsentError: document.getElementById("register-consent-error"),
         registerSubmit: document.getElementById("register-submit"),
         registerFormError: document.getElementById("register-form-error"),
@@ -133,6 +131,9 @@
 
     function applyBackendCopy() {
         if (!backendMode) {
+            VIEWS.start.subtitle = "Sample workspace · No robot connection";
+            VIEWS.start.footerLabel = "STATIC DEMO";
+            VIEWS.start.footerCopy = "Use sample credentials. No robot account is created.";
             return;
         }
 
@@ -142,6 +143,7 @@
         VIEWS.register.footerLabel = "SECURE SESSION";
         VIEWS.register.footerCopy = "Credentials are verified by the authentication service.";
         VIEWS.register.footerRight = "ROS /scan · Live data stream disabled";
+        els.registerConsentText.textContent = "I understand this server stores my name, email and a password hash to manage my account.";
     }
 
     /* ------------------------------------------------------------ Routing */
@@ -253,7 +255,8 @@
             : "Live mode · Connects after sign-in";
     }
 
-    applyMode(Session.getDemoMode());
+    els.modeToggle.hidden = !backendMode;
+    applyMode(!backendMode || Session.getDemoMode());
 
     els.modeToggle.addEventListener("click", function () {
         var demoMode = els.modeToggle.getAttribute("aria-checked") !== "true";
@@ -283,16 +286,10 @@
 
     if (els.forgot) {
         els.forgot.addEventListener("click", function () {
-            showStubNote("Password recovery is not available in this demo.");
+            showStubNote(backendMode ? "Ask the robot administrator to reset your password." :
+                "The demo accepts any non-empty sample password.");
         });
     }
-
-    Array.prototype.forEach.call(document.querySelectorAll("[data-stub]"), function (link) {
-        link.addEventListener("click", function (event) {
-            event.preventDefault();
-            showStubNote(link.getAttribute("title") || "Not available in this demo.");
-        });
-    });
 
     /* -------------------------------------------------------- Reveal toggle */
 
@@ -503,15 +500,20 @@
         );
     }
 
+    function responseUser(result) {
+        var user = result.data && result.data.user;
+        return user && typeof user.email === "string" && typeof user.name === "string" ? user : null;
+    }
+
     function serverLogin(email, password, remember) {
         Session.api("/api/auth/login", {
             email: email,
             password: password,
             remember: !!remember
         }).then(function (result) {
-            var user;
+            var user = responseUser(result);
 
-            if (!result.ok) {
+            if (result.status !== 200 || !user) {
                 loginBusy = false;
                 els.loginSubmit.disabled = false;
                 handleLoginResult(result);
@@ -524,10 +526,6 @@
                 showFormError(els.loginFormError, COOKIE_ERROR);
                 return;
             }
-
-            user = result.data && result.data.user
-                ? result.data.user
-                : { email: email, name: emailLocalPart(email) };
 
             /* localStorage is only a hint in server mode; the HttpOnly cookie
                is what the server checks. A blocked storage must not block the
@@ -561,9 +559,9 @@
             password: password,
             consent: true
         }).then(function (result) {
-            var user;
+            var user = responseUser(result);
 
-            if (!result.ok) {
+            if (result.status !== 201 || !user) {
                 registerBusy = false;
                 els.registerSubmit.disabled = false;
                 handleRegisterResult(result);
@@ -576,10 +574,6 @@
                 showFormError(els.registerFormError, COOKIE_ERROR);
                 return;
             }
-
-            user = result.data && result.data.user
-                ? result.data.user
-                : { email: email, name: name };
 
             Session.setSession({ email: user.email, name: user.name }, true);
             window.location.replace("index.html");
@@ -689,26 +683,11 @@
         loginBusy = true;
         els.loginSubmit.disabled = true;
 
-        Session.detectBackend().then(function (available) {
-            if (available) {
-                backendMode = true;
-                applyBackendCopy();
-                applyRoute(false);
-                serverLogin(email, password, remember);
-                return;
-            }
-
-            /* If the backend marker exists but health check failed, do NOT
-               silently fall back to the insecure demo login. */
-            if (backendMode) {
-                loginBusy = false;
-                els.loginSubmit.disabled = false;
-                showFormError(els.loginFormError, SERVICE_ERROR);
-                return;
-            }
-
+        if (backendMode) {
+            serverLogin(email, password, remember);
+        } else {
             demoLogin(email, remember);
-        });
+        }
     });
 
     /* ---------------------------------------------------------- Register */
@@ -775,7 +754,7 @@
             setError(
                 els.registerConsent,
                 els.registerConsentError,
-                "Accept the Terms of Service and Privacy Policy to continue."
+                "Confirm that you understand how your account details are stored."
             );
             firstInvalid = firstInvalid || els.registerConsent;
         }
@@ -788,36 +767,15 @@
         registerBusy = true;
         els.registerSubmit.disabled = true;
 
-        Session.detectBackend().then(function (available) {
-            if (available) {
-                backendMode = true;
-                applyBackendCopy();
-                applyRoute(false);
-                serverRegister(name, email, password);
-                return;
-            }
-
-            if (backendMode) {
-                registerBusy = false;
-                els.registerSubmit.disabled = false;
-                showFormError(els.registerFormError, SERVICE_ERROR);
-                return;
-            }
-
+        if (backendMode) {
+            serverRegister(name, email, password);
+        } else {
             demoRegister(name, email);
-        });
+        }
     });
 
     /* -------------------------------------------------------------- Boot */
 
     applyBackendCopy();
     applyRoute(false);
-
-    Session.detectBackend().then(function (available) {
-        if (available) {
-            backendMode = true;
-            applyBackendCopy();
-            applyRoute(false);
-        }
-    });
 })();

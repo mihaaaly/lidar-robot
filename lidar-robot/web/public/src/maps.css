@@ -483,8 +483,7 @@
     margin-top: 10px;
 }
 
-.has-catalog .catalog-demo-only,
-.app [hidden] {
+.has-catalog .catalog-demo-only {
     display: none;
 }
 

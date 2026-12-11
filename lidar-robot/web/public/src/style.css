@@ -243,7 +243,8 @@ svg {
 }
 
 /* No-JS banner for the demo guard (critical CSS lives inline in index.html). */
-.noscript-banner {
+.noscript-banner,
+.notice-banner {
     display: block;
     margin: 0;
     padding: 12px 20px;
@@ -350,6 +351,10 @@ svg {
 }
 
 .workspace-map-link {
+    border: 0;
+    padding: 0;
+    background: none;
+    cursor: pointer;
     color: var(--accent);
     font-size: 12px;
     white-space: nowrap;
@@ -464,8 +469,7 @@ svg {
     display: block;
 }
 
-/* Live views reuse the workspace cards; the demo keeps its original layout. */
-.workspace [hidden] {
+.app [hidden] {
     display: none !important;
 }
 

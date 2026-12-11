@@ -122,7 +122,7 @@ test("register reports each invalid field separately", async function (t) {
         [{ email: "" }, "email", "Enter your email address."],
         [{ password: "short-1!" }, "password", "Use at least 12 characters, including a number and a symbol."],
         [{ password: "alllettersonly" }, "password", "Use at least 12 characters, including a number and a symbol."],
-        [{ consent: false }, "consent", "Accept the Terms of Service and Privacy Policy to continue."]
+        [{ consent: false }, "consent", "Confirm that you understand how your account details are stored."]
     ];
 
     for (const entry of cases) {

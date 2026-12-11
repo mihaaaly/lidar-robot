@@ -49,8 +49,9 @@
         var id = byId("workspace-map-id");
         var detail = byId("workspace-map-facts");
         var link = byId("workspace-map-link");
+        var retry = byId("workspace-map-retry");
 
-        if (!box || !name || !id || !detail || !link) {
+        if (!box || !name || !id || !detail || !link || !retry) {
             return;
         }
 
@@ -58,15 +59,12 @@
         name.textContent = selected ? selected.name : message;
         id.textContent = selected && !window.MapLibrary.usesServer() ? selected.id : "";
         detail.textContent = selected ? facts(selected) : "";
-        link.hidden = !action;
-
-        if (action) {
-            link.textContent = action.label;
-            link.href = action.href;
-        }
+        retry.hidden = state !== "error";
+        link.textContent = action ? action.label : "Browse maps";
+        link.href = action ? action.href : "./";
     }
 
-    async function init() {
+    async function loadCatalog() {
         render("loading", null, "Loading maps…");
         var maps;
 
@@ -76,7 +74,7 @@
             if (error.code === "authentication_required") {
                 render("signed-out", null, "Your session has ended", { label: "Sign in", href: "auth.html#/auth" });
             } else {
-                render("error", null, "Could not load the map catalog", { label: "Retry", href: "workspace.html" });
+                render("error", null, "Could not load the map catalog");
             }
             return;
         }
@@ -88,5 +86,7 @@
         });
     }
 
-    init();
+    var retry = byId("workspace-map-retry");
+    if (retry) { retry.addEventListener("click", loadCatalog); }
+    loadCatalog();
 })(window, document);
