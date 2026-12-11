@@ -3,9 +3,8 @@
 
    Shows the map selected on the map selection screen in the workspace
    page-context bar. The selection is read through MapStorage — the same
-   `lidar.map` key the map screen writes — and resolved against the demo
-   library, so an unknown or removed map is an explicit empty state
-   instead of a silent fallback to MAP-001.
+   `lidar.map` key the map screen writes — and resolved against the
+   current catalog without substituting another map for a missing one.
 
    Every element lookup is guarded: missing markup must not throw.
    ------------------------------------------------------------------ */
@@ -44,7 +43,7 @@
         return parts.join(" · ");
     }
 
-    function render(selected) {
+    function render(state, selected, message, action) {
         var box = byId("workspace-map");
         var name = byId("workspace-map-name");
         var id = byId("workspace-map-id");
@@ -55,22 +54,38 @@
             return;
         }
 
-        box.setAttribute("data-state", selected ? "selected" : "empty");
-        name.textContent = selected ? selected.name : EMPTY_NAME;
-        id.textContent = selected ? selected.id : "";
+        box.setAttribute("data-state", state);
+        name.textContent = selected ? selected.name : message;
+        id.textContent = selected && !window.MapLibrary.usesServer() ? selected.id : "";
         detail.textContent = selected ? facts(selected) : "";
-        link.textContent = selected ? SELECTED_LINK : EMPTY_LINK;
+        link.hidden = !action;
+
+        if (action) {
+            link.textContent = action.label;
+            link.href = action.href;
+        }
     }
 
-    function init() {
-        var library = window.MAP_LIBRARY;
-        var selected = null;
+    async function init() {
+        render("loading", null, "Loading maps…");
+        var maps;
 
-        if (window.MapStorage && library && library.maps) {
-            selected = window.MapStorage.resolve(storage(), library.maps);
+        try {
+            maps = await window.MapLibrary.load();
+        } catch (error) {
+            if (error.code === "authentication_required") {
+                render("signed-out", null, "Your session has ended", { label: "Sign in", href: "auth.html#/auth" });
+            } else {
+                render("error", null, "Could not load the map catalog", { label: "Retry", href: "workspace.html" });
+            }
+            return;
         }
 
-        render(selected);
+        var selected = window.MapStorage.resolve(storage(), maps);
+        render(selected ? "selected" : "empty", selected, EMPTY_NAME, {
+            label: selected ? SELECTED_LINK : EMPTY_LINK,
+            href: "./"
+        });
     }
 
     init();

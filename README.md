@@ -78,7 +78,7 @@ The following are project goals; the [roadmap](lidar-robot/docs/project/ROADMAP.
 - Map manager (saving/loading maps and base points)
 
 **2. Communication Bridge Layer (Middleware Bridges)**
-- `rosbridge_suite` (WebSocket communication on port `9090` for the web UI and Node-RED)
+- `rosbridge_suite` (WebSocket communication on port `9090` for legacy Node-RED tools; not used by the Workspace)
 - `foxglove_bridge` (WebSocket server on port `8765` for 3D developer visualization and diagnostics)
 
 **3. Automation Layer (Node-RED)**
@@ -88,12 +88,12 @@ The following are project goals; the [roadmap](lidar-robot/docs/project/ROADMAP.
 **4. Web Server & Web Application (Node service & Frontend)**
 - Zero-dependency Node service (port `8080`) serves the static UI from `web/public` **and** the auth API in one process, so the login gate cannot be bypassed on a second port
 - Nginx (optional, port `80`) only terminates TLS / reverse-proxies to the Node service; it must never serve `web/public` directly
-- `roslibjs` (`web/public/js/roslib.min.js`, vendored) for ROS communication and `/scan` rendering
+- The Sensor Workspace shows the live radar, robot pose, odometry and IMU through the authenticated web server.
+- Mapping displays the live SLAM map. Route Planning previews a Nav2 path on a saved map without sending motion commands. These two modes never publish maps at the same time.
+- [Manual Control](lidar-robot/docs/workspace-manual-control.md) is a separate authenticated hold-to-drive path with a robot-side watchdog. The Workspace does not drive planned routes or call the legacy Go Home flow.
+- An [opt-in stationary Nav2 test](lidar-robot/docs/workspace-live.md#nav2-próba-lekapcsolt-motortáppal) exercises goal acceptance and cancellation with motor power disconnected. Controller output is diagnostic only.
 - No-go zone editor (publishing keepout masks) — planned
-- Live `/scan` processing and rendering — implemented
-- Workspace manual control — authenticated hold-to-drive with a robot-side watchdog; see [setup and testing](lidar-robot/docs/workspace-manual-control.md)
-- "Go Home" — legacy Node-RED flow only; the Workspace no longer calls it and Nav2 execution is not wired
-- Map switching interface — implemented as a static demo over `maps-data.js`
+- Map selector — read-only catalog in server mode, bundled sample maps in static demo mode
 
 **5. Database Diagram**
 
@@ -106,14 +106,14 @@ The following are project goals; the [roadmap](lidar-robot/docs/project/ROADMAP.
 To enable parallel development, the hardware and web teams rely on a predefined data structure documented in `docs/interface.md`. That file marks every topic as implemented, prepared, or planned — keep it in sync with the code.
 
 ### 5.1. ROS 2 Topics & Data Structures
-- **Implemented:** `/scan` (`sensor_msgs/msg/LaserScan`) — subscribed by `web/public/src/app.js`
-- **Prepared:** `/goal_pose` (`geometry_msgs/msg/PoseStamped`) — built by the Node-RED flow; Nav2 is not running yet
-- **Planned (no code yet):** `/map` (`OccupancyGrid`), `/odom` (`Odometry`), `/keepout_mask`, `/battery_state`
-- **ROS 2 Domain:** `ROS_DOMAIN_ID=10` for network isolation
-- **Connection:** `rosbridge_suite` WebSocket address and port (`ws://<PI_IP>:9090`)
-- **Map Data Structure:** `{map_name, map_file, home_pose: {x, y, theta}}`
+- **Workspace:** `/scan`, `/map`, `/odom`, `/imu/data_raw`, TF and AMCL; route previews use Nav2 `ComputePathToPose`, not `NavigateToPose` or `/cmd_vel`.
+- **Legacy Node-RED flow:** `/goal_pose` (`geometry_msgs/msg/PoseStamped`); not used by the Workspace.
+- **Planned (no code yet):** `/keepout_mask`, `/battery_state`
+- **ROS 2 domains:** `78` (localhost-only preview service; standalone CLI defaults to `77`), `101` (localhost-only manual control) and `10` (legacy bringup).
+- **Workspace transport:** same-origin `/api/workspace/*`; Node connects to the preview over loopback HTTP and to manual control over a private Unix socket.
+- **Node catalog entry:** `{id, map_name, map_file, home_pose: {x, y, theta}}`
 
-While the physical robot is under development the web UI runs on bundled demo data — `web/public/src/scan-points.js` for the scan and `web/public/src/maps-data.js` for the map library (`web/mock/` is empty, not a data source). Once deployed on the Raspberry Pi, the frontend dynamically connects to the local `rosbridge_suite` endpoint via `ws://${window.location.hostname}:9090` and falls back to the demo scan with a `LIVE OFFLINE` state when the bridge is unreachable.
+The static demo uses `web/public/src/scan-points.js` for the scan and `web/public/src/maps-data.js` for the map library (`web/mock/` is empty). In server mode the browser reads the map catalog through the Node service, independently of the live ROS map. Live Mode shows an offline state without demo data when the preview is not configured or unreachable. See [Sensor Workspace](lidar-robot/docs/workspace-live.md) for robot prerequisites and checks.
 
 ### 5.2. On-Board Network Services & Ports
 
@@ -122,7 +122,8 @@ While the physical robot is under development the web UI runs on bundled demo da
 | **Web UI + Auth API (Node)** | `http://<PI_IP>:8080` | Main web-based robot control interface with a server-side session. |
 | **Nginx** (optional) | `http://<PI_IP>:80` | TLS / reverse proxy to the Node service; must not serve `web/public` directly. |
 | **Node-RED** | `http://<PI_IP>:1880` | Visual automation, telemetry routing, and logic editor. |
-| **rosbridge_suite** | `ws://<PI_IP>:9090` | WebSocket bridge for the `roslibjs` web app and Node-RED. |
+| **Workspace preview** | `http://127.0.0.1:19190` | Loopback-only telemetry and Nav2 path planning, behind the Node session gate. |
+| **rosbridge_suite** | `ws://<PI_IP>:9090` | Legacy Node-RED tools; trusted LAN only. |
 | **foxglove_bridge** | `ws://<PI_IP>:8765` | Developer WebSocket bridge for 3D diagnostics in Foxglove Studio.|
 
 ---
@@ -165,7 +166,7 @@ lidar_project/lidar-robot/          # git root — this README lives here
     │   ├── lib/                     # config, db, users, passwords, sessions, cookies,
     │   │                            # validate, ratelimit, security, static, http, log
     │   ├── bin/users.js             # admin CLI (add, list, passwd, remove, backup)
-    │   ├── test/                    # node:test suite (95 tests)
+    │   ├── test/                    # node:test suite and local catalog fixture
     │   ├── tsconfig.json            # checkJs type checking, no dependencies
     │   ├── package.json
     │   └── README.md
@@ -238,21 +239,28 @@ Details, routes, storage schema and asset regeneration:
 
 After sign-in the web UI opens the **Map selection** screen at the site root
 (`web/public/index.html`): a library of saved maps plus a detail panel for the
-selected one. It is a static demo over `src/maps-data.js`; nothing is read from
-the robot yet.
+selected one. In server mode the UI reads `GET /api/maps` through the same-origin
+Node service, which checks the session and reads metadata from the configured
+loopback Node-RED origin. This was tested with a local fixture; the Pi integration
+has not yet been verified. See the [local catalog walkthrough](lidar-robot/server/README.md#try-the-catalog-without-the-raspberry-pi).
 
 | Piece | Where |
 | :--- | :--- |
 | Screen markup + session guard | `web/public/index.html` |
-| Library data (Figma geometry + metadata) | `web/public/src/maps-data.js` |
+| Shared catalog loader | `web/public/src/map-library.js` |
+| Static demo data (Figma geometry + metadata) | `web/public/src/maps-data.js` |
 | Rendering, selection, search, sort, filters | `web/public/src/maps.js` |
 | Screen styles (reuses `style.css` tokens) | `web/public/src/maps.css` |
 | Figma icons | `web/public/assets/icons/*.svg` |
 
 - **Selection:** stored as `lidar.map` (`{ id, name, at }`) in `localStorage`;
-  `Open in Sensor Workspace` navigates to `workspace.html`.
-- **Filtering:** live search on name/ID, `All maps` / `Recent`, sort by last
-  updated / name / area, grid and compact list view.
+  `Open in Sensor Workspace` navigates to `workspace.html` after a successful save.
+  The Workspace resolves the selection from the current catalog again on refresh.
+- **Server catalog:** search by name or filename, sorted by name, with no simulated
+  preview or silent demo fallback on failure. Opening it does not load map files
+  or change the robot's active map.
+- **Static demo:** search by name/ID, `All maps` / `Recent`, sort by last updated,
+  name or area, grid and compact list view.
 - **Figma:** `LiDAR · Map selection` frame `43:4131` (1440 × 1000).
 
 Plan and measurements: [`lidar-robot/docs/map-selection-plan.md`](lidar-robot/docs/map-selection-plan.md).
@@ -342,7 +350,7 @@ ros2 launch rplidar_ros rplidar.launch.py
 | Area | Responsibilities |
 | :--- | :--- |
 | **Hardware / Robot Side** | Chassis assembly, motor controller node, encoder and IMU fusion, LiDAR driver, SLAM and Nav2 integration, configuring `rosbridge`, the auth service, and Node-RED on the Pi. |
-| **Web Side** | UI framework, `roslibjs` integration, live LiDAR and map rendering, no-go zone drawing tool, map management interface. |
+| **Web Side** | UI, session-protected Workspace APIs, live LiDAR and map rendering, no-go zone drawing tool, map management interface. |
 
 **Workflow:**
 1. `docs/interface.md` is the contract between the two sides — it is the first file to update when a topic, endpoint or data shape changes. `docs/architecture.md` explains how the pieces fit together.
@@ -354,9 +362,9 @@ ros2 launch rplidar_ros rplidar.launch.py
 
 ## 9. Development Roadmap (5-Phase Implementation Plan)
 
-The [project roadmap](lidar-robot/docs/project/ROADMAP.md) tracks all five phases and the one-week delivery plan on `movement-configuration`. The top delivery priority is for the physical robot to reach and stop at a goal selected in the Workspace.
+The Workspace can preview a route and drive the robot manually, but it does not follow the route. Reaching and stopping at a browser-selected goal remains the next navigation milestone in the [project roadmap](lidar-robot/docs/project/ROADMAP.md).
 
-See [project status](lidar-robot/docs/project/STATUS.md) for current evidence, blockers, and the next step.
+See the [project status](lidar-robot/docs/project/STATUS.md) for what was verified locally or on the Pi, and what still needs a hardware test.
 
 ---
 

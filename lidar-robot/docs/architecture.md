@@ -1,37 +1,21 @@
 # Architecture — LiDAR robot (on-board edge)
 
 Minden fut a Raspberry Pi 5-ön; a kliens (laptop/tablet/telefon) csak böngészőt futtat.
-Ez a dokumentum a repóban leírt processzeket, portokat és adatfolyamokat mutatja be.
-Az ágak és a Pi-re telepített példány eltéréseit a [projektstátusz](project/STATUS.md) követi.
+Ez a dokumentum a **tényleges** processzeket, portokat és adatfolyamokat írja le, és
+külön jelöli, ami még csak terv.
 
 ## 1. Rétegek és processzek
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Kliens (böngésző)                                                   │
-│   :8080  auth.html → index.html (térképválasztás) → workspace.html  │
-└───────────────┬──────────────────────────┬──────────────────────────┘
-                │ HTTP (session cookie)    │ WebSocket
-                ▼                          ▼
-┌───────────────────────────────┐  ┌──────────────────────────────────┐
-│ lidar-auth.service (Node)     │  │ rosbridge_websocket  :9090       │
-│   statikus web root + gate    │  │ foxglove_bridge      :8765       │
-│   /api/auth/* (session, DB)   │  └───────────────┬──────────────────┘
-└───────────────┬───────────────┘                  │ ROS 2 (domain 10)
-                │                                  ▼
-                │                        ┌──────────────────────────┐
-                │                        │ ROS 2 node-ok            │
-                │                        │  rplidar driver → /scan  │
-                │                        │  legacy bringup          │
-                │                        └───────────────┬──────────┘
-                │                                        │
-                ▼                                        │
-┌───────────────────────────────┐              ┌──────────┴───────────┐
-│ server/data/auth.db           │              │ Node-RED  :1880      │
-│   users, sessions (schema v1) │              │  websocket-client ───┘
-└───────────────────────────────┘              │  sqlite robot.db     │
-                                               │  http in /api/*      │
-                                               └──────────────────────┘
+```text
+Böngésző
+  └─ :8080  lidar-auth.service (Node; session + auth.db, web/public)
+       ├─ /api/workspace/{telemetry,mode,plan} → 127.0.0.1:19190  lidar-workspace-preview
+       │                                        └─ ROS 2 · domain 78 · álló robotos módok
+       ├─ /api/workspace/manual-control → privát Unix socket → ROS 2 · domain 101
+       └─ /api/maps → 127.0.0.1:1880  Node-RED → robot.db
+
+Külön, régi bringup (nem fut a preview-val együtt)
+  └─ ROS 2 · domain 10 → rosbridge :9090 (Node-RED), Foxglove :8765
 ```
 
 | Process | systemd unit | Port | Kiindulási fájl |
@@ -39,6 +23,7 @@ Az ágak és a Pi-re telepített példány eltéréseit a [projektstátusz](proj
 | ROS 2 bringup (rplidar + bridge-ek) | `robot-bringup.service` | 9090, 8765 | `robot/launch/robot_bringup.launch.py` |
 | Node-RED | `nodered.service` | 1880 | `robot/nodered/flows.json` |
 | Auth + statikus kiszolgáló | `lidar-auth.service` | 8080 (Pi), 8787 (lokális) | `server/server.js` |
+| Álló robotos előnézet | `lidar-workspace-preview.service` | 19190 (csak loopback) | `robot/preview/` |
 | Kézi vezérlés és motor | `lidar-manual-control.service` + `lidar-motor-controller.service` | privát Unix socket, helyi ROS-domain | `robot/manual_control.py` és `robot/src/motor_controller.py` |
 | Statikus demo (fallback) | `webui.service` | 8080 | `python3 -m http.server` — **nem futhat** a `lidar-auth` mellett |
 | Nginx (opcionális) | `nginx.service` | 80 | reverse proxy → `127.0.0.1:8787`, **soha** nem szolgálja ki közvetlenül a `web/public`-ot |
@@ -51,14 +36,26 @@ Az ágak és a Pi-re telepített példány eltéréseit a [projektstátusz](proj
 2. **Oldalkiszolgálás:** böngésző → `GET /` → a Node service ellenőrzi a sessiont;
    érvénytelen → `302 /auth.html#/auth`. A statikus fájlok ugyanebből a processzből
    jönnek, ezért a kapu nem kerülhető meg egy másik porton.
-3. **Élő LiDAR:** `workspace.html` → `ROSLIB.Ros('ws://<host>:9090')` → `/scan`
-   (`sensor_msgs/msg/LaserScan`) → canvas. Bridge nélkül a UI "LIVE OFFLINE" és
-   minta-scan-t rajzol.
-4. **Kézi vezérlés:** Workspace → azonos originű, sessionvédett
-   `/api/workspace/manual-control` → privát Unix socket → ROS-illesztő → `/cmd_vel`.
-   Az illesztő életjel hiányában maga küld nullát. A régi Node-RED
-   `/api/go-home` flow megmarad, de a Workspace nem hívja.
-   Részletek és próbamenet: [workspace-manual-control.md](workspace-manual-control.md).
+3. **Élő Workspace:** `workspace.html` → sessionvédett same-origin
+   `/api/workspace/telemetry` → Node → loopback előnézeti szolgáltatás (`:19190`)
+   → helyi ROS 2 domain (`78` a szolgáltatásban). A radar és a térkép közös élő adatot használ;
+   ha az előnézet nem érhető el, nincs demóadatra visszaváltás.
+4. **Térképkatalógus:** térképválasztó és Workspace → same-origin `GET /api/maps`
+   → Node session-ellenőrzés → Node-RED `GET /api/maps` a beállított loopback
+   originen → `SELECT * FROM maps;`. A Node csak a név, fájlnév, bázispont és
+   névből képzett azonosító mezőket adja vissza. A böngésző nem éri el közvetlenül
+   a `:1880`-as portot. A kapcsolatot helyi próbaszerverrel ellenőriztük; a Pi-n
+   a valódi soralak, névegyediség és loopback-elérés még ellenőrizendő.
+5. **Álló robotos útvonaltervezés:** a Workspace a mentett térképen egy
+   `ComputePathToPose` kérés eredményét mutatja. Az élő SLAM és a mentett térképes
+   tervező nem fut egyszerre. Az alap előnézet nem indít útvonalkövetést, és
+   nem használja a régi Node-RED `POST /api/go-home`-ot. A külön álló próba
+   `NavigateToPose` actiont használ ugyanazon a térképen és TF-en, motorvezérlő
+   nélkül, diagnosztikai sebességkimenettel. Lásd [Workspace](workspace-live.md).
+6. **Kézi vezérlés:** a kézi panel → sessionvédett, same-origin
+   `/api/workspace/manual-control` → privát Unix socket → ROS-illesztő →
+   `/cmd_vel` a `101`-es helyi domainen. Az illesztő életjel hiányában maga küld
+   nullát. Lásd [Kézi vezérlés](workspace-manual-control.md).
 
 ## 3. Tárolás
 

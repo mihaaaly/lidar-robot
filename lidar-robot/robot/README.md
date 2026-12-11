@@ -12,8 +12,9 @@ beállítások: [`../docs/hardware-parts.md`](../docs/hardware-parts.md).
 | `launch/robot_bringup.launch.py` | rplidar driver + rosbridge (:9090) + foxglove (:8765) | ✅ működő launch, Nav2 még nincs benne |
 | `nodered/flows.json` | 20 node, 2 tab: `/api/maps` (GET), `/api/go-home` (POST), `/goal_pose` építés, `system_logs` írás | ✅ fájlban, Pi-n verifikálandó |
 | `data/robot.db` | Node-RED SQLite (`maps`, `system_logs`) | gitignore-olt, futásidőben keletkezik |
-| `maps/` | mentett térképek (`.yaml` + `.pgm`) | üres, amíg a SLAM nem megy |
-| `src/` | üres ROS 2 package placeholderek (`motor_driver`, `lidar_bringup`, `localization`, `nav2_config`) | csak `.gitkeep` |
+| `maps/` | helyben mentett térképek (`.yaml` + `.pgm`) | a megfelelő YAML–PGM pár a Pi-n szükséges az útvonaltervezéshez |
+| `preview/` | élő radar, SLAM-térkép és mentett térképes útvonal-előnézet | nem vezérli a hajtást; [Pi-előfeltételek és indítás](../deploy/README.md#35-álló-robotos-workspace-a-pi-webszerverén) |
+| `manual_control.py`, `src/motor_controller.py` | kézi vezérlőadapter és motorvezérlő | külön ROS-domain; [telepítés és próba](../docs/workspace-manual-control.md) |
 
 ## Rendszerkövetelmények és beállítások (Raspberry Pi)
 

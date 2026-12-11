@@ -10,6 +10,8 @@ const readline = require("node:readline");
 const test = require("node:test");
 const { setTimeout: delay } = require("node:timers/promises");
 const { registerBody, setup } = require("./helpers");
+const { startFixture } = require("./map-upstream-fixture");
+const { mockRobot: mockPreview } = require("./workspace-preview-browser.cjs");
 
 const ENDPOINT = "/api/workspace/manual-control";
 const STOPPED = [0, 0];
@@ -78,7 +80,16 @@ test("Workspace hold-to-drive: real Chromium, auth service, Unix socket and adap
     assert.ok(process.env.PLAYWRIGHT_CORE, "Set PLAYWRIGHT_CORE to the installed playwright-core module path");
     const { chromium } = require(process.env.PLAYWRIGHT_CORE);
     const robot = await startRobot(t);
-    const app = await setup({ MANUAL_CONTROL_SOCKET: robot.socket });
+    const maps = await startFixture();
+    t.after(() => maps.close());
+    const preview = mockPreview();
+    await new Promise(resolve => preview.server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise(resolve => preview.server.close(resolve)));
+    const app = await setup({
+        MANUAL_CONTROL_SOCKET: robot.socket,
+        MAPS_UPSTREAM_ORIGIN: maps.origin,
+        WORKSPACE_PREVIEW_ORIGIN: "http://127.0.0.1:" + preview.server.address().port
+    });
     t.after(async () => {
         await app.stop();
         await fs.rm(path.dirname(app.config.dbPath), { recursive: true, force: true });
@@ -98,16 +109,28 @@ test("Workspace hold-to-drive: real Chromium, auth service, Unix socket and adap
     });
     assert.equal(registration.status(), 201);
     await page.goto(app.base);
-    await page.getByRole("option", { name: /robotics lab/i }).click();
+    await page.getByRole("option", { name: /loading dock/i }).click();
     await page.locator("#open-workspace").click();
     await page.waitForURL("**/workspace.html");
-    await page.waitForFunction(() => /robotics lab/i.test(document.querySelector("#workspace-map-name").textContent));
+    await page.waitForFunction(() => /loading dock/i.test(document.querySelector("#workspace-map-name").textContent));
     const forward = pad(page, "forward");
     assert.equal(await forward.isDisabled(), true);
     assert.equal(await page.getByRole("button", { name: /go home/i }).count(), 0);
     assert.deepEqual(robot.events, []);
     await page.locator("#mode-toggle").click();
     await forward.and(page.locator(":enabled")).waitFor();
+
+    // Route planning and manual control share this Workspace, but not a command path.
+    await page.getByRole("button", { name: "Route planning", exact: true }).click();
+    await page.waitForFunction(() => /20 × 20/.test(document.getElementById("view-origin").textContent));
+    const canvas = page.locator("#live-map-canvas");
+    const box = await canvas.boundingBox();
+    await canvas.click({ position: { x: box.width * 0.62, y: box.height * 0.51 } });
+    await page.click("#send-goal");
+    await page.waitForFunction(() => /No motion command was sent/.test(document.getElementById("nav-note").textContent));
+    assert.equal(preview.plans.length, 1);
+    assert.deepEqual(robot.events, []);
+    assert.equal(await forward.isEnabled(), true);
 
     for (const [direction, vector] of [["forward", [0.2, 0]], ["backward", [-0.2, 0]], ["left", [0, 0.5]], ["right", [0, -0.5]]]) {
         const button = pad(page, direction);
@@ -203,5 +226,25 @@ test("Workspace hold-to-drive: real Chromium, auth service, Unix socket and adap
     assert.equal((await blurredRelease).status(), 200);
     await until(() => matches(robot.events.at(-1), STOPPED), "blur did not stop movement");
     await page.mouse.up();
+
+    const toggle = page.locator("#mode-toggle");
+    await holdPointer(page, forward);
+    await until(() => matches(robot.events.at(-1), [0.2, 0]), "hold before demo switch did not move");
+    const demoRelease = page.waitForResponse((response) => isAction(response, "release"));
+    await toggle.evaluate((el) => el.click()); // Change mode without releasing the pointer first.
+    assert.equal((await demoRelease).status(), 200);
+    await until(() => matches(robot.events.at(-1), STOPPED), "switching to demo did not stop movement");
+    assert.equal(await forward.isDisabled(), true);
+    await page.mouse.up();
+    await toggle.click();
+
+    await holdPointer(page, forward);
+    await until(() => matches(robot.events.at(-1), [0.2, 0]), "hold before sign-out did not move");
+    await page.locator("#sign-out").evaluate((el) => el.click());
+    await page.waitForURL("**/auth.html#/auth");
+    await until(() => matches(robot.events.at(-1), STOPPED), "sign-out did not stop movement");
+    await page.mouse.up();
+    await page.goto(app.base + "/workspace.html");
+    assert.match(page.url(), /\/auth\.html/);
     assert.deepEqual(errors, []);
 });

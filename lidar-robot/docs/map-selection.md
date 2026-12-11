@@ -24,13 +24,14 @@ web/public/
 └── src/
     ├── maps.css              # a főképernyő stílusai (a style.css tokenjeire épül)
     ├── maps-data.js          # demo térképkönyvtár: metaadat + Figma-geometria
+    ├── map-library.js        # közös demó / szerver katalógus-betöltő
     ├── map-storage.js        # a `lidar.map` közös olvasó/író helperje (DOM nélkül)
     ├── maps.js               # renderelés, kiválasztás, keresés, szűrés, toast
     └── workspace-map.js      # a kiválasztott térkép a workspace page-contextben
 ```
 
 Nincs build és nincs npm dependency. A betöltési sorrend az `index.html`-ben:
-`session.js` → `maps-data.js` → `map-storage.js` → `maps.js`; a `workspace.html`
+`session.js` → `maps-data.js` → `map-storage.js` → `map-library.js` → `maps.js`; a `workspace.html`
 ugyanezt tölti be, a végén a `src/workspace-map.js`-sel. A session-guard inline,
 a `<head>`-ben fut (mint a `workspace.html`-en).
 
@@ -50,7 +51,21 @@ Az auth átirányítások nem változtak: login/register után továbbra is
 
 ---
 
-## Adatmodell (`maps-data.js`)
+## A katalógus forrása
+
+Node módban mindkét oldal a sessionvédett, azonos originű `GET /api/maps` végpontot
+hívja (`map-library.js`). A szenzor módváltó nem választ másik katalógust. A lista
+név szerint rendezett, és név vagy fájlnév alapján kereshető. Csak a forrásból kapott
+név, fájlnév és bázispont jelenik meg; nincs geometria, terület, dátum vagy `Recent`.
+A betöltésnek, az üres listának és a hibának külön állapota van. Forráshibánál a
+**Retry**, lejárt sessionnél a **Sign in** használható; nincs visszaesés demóra.
+A fájlok megnyitása/importja és a robot aktív térképének átállítása nincs bekötve.
+
+Külön statikus hosztingnál a négy mintatérkép és az alább leírt demóinterakciók
+megmaradnak, térkép-API-hívás nélkül. A helyi szerveres próba lépései:
+[server/README.md](../server/README.md#running-locally).
+
+## Demóadatmodell (`maps-data.js`)
 
 ```js
 window.MAP_LIBRARY = {
@@ -92,7 +107,7 @@ window.MAP_LIBRARY = {
 
 ---
 
-## Viselkedés
+## A statikus demó viselkedése
 
 | Interakció | Megvalósítás |
 | :--- | :--- |
@@ -103,7 +118,7 @@ window.MAP_LIBRARY = {
 | Szűrők | `All maps` / `Recent`, `aria-pressed`, darabszám az adatból |
 | Grid / List | `is-list` osztály a rácson; list nézetben kompakt, 140 px magas sorok |
 | Import map | rejtett fájlválasztó + toast: a demó nem perzisztál importot |
-| Open in Sensor Workspace | `lidar.map` mentése, majd `workspace.html` |
+| Open in Sensor Workspace | Navigálás a `workspace.html`-re csak érvényes, sikeresen mentett `lidar.map` választással (mindkét módban) |
 | Sign out | `Session.logout()` → session/hint törlés → `auth.html#/auth` |
 | Mode toggle | `lidar.demoMode` írása; a feliratok/badge a választott módhoz igazodnak |
 | Betöltés | a korábbi `lidar.map` visszaolvasása; ha nincs/nem érvényes: `MAP-001` |
@@ -131,17 +146,17 @@ A `workspace.html` page-context sávja (a `Sensor Workspace` cím jobb oldalán)
 | Elem | Forrás | Üres / érvénytelen állapot |
 | :-- | :-- | :-- |
 | név | `map.name` | `No map selected` |
-| azonosító | `map.id` (mono) | üres, a CSS `:empty` rejti |
+| azonosító (csak demóban) | `map.id` (mono) | üres, a CSS `:empty` rejti |
 | részletek | `map.dimensions + " · base " + map.baseCoordinates` | üres, a CSS `:empty` rejti |
 | link | `href="./"` (a `/` térképválasztó), felirata `Change map` | felirata `Choose map` |
 
-- A feloldás `window.MapStorage.resolve(localStorage, MAP_LIBRARY.maps)`: ismeretlen
-  vagy törölt `id` → üres állapot, **nincs** csendes visszaesés a `MAP-001`-re.
-- Üres/hibás állapotban az oldal nem irányít át, tehát a deep link és a refresh
-  működik; a szerveroldali session gate változatlan.
-- A gyökér `data-state` attribútuma `selected` / `empty`; a `MAP_LIBRARY` a
-  `maps-data.js`-ből jön, tehát a dashboard ugyanazt a demó könyvtárat használja,
-  mint a főképernyő. A robot-oldali `maps` táblához még nem kapcsolódik.
+- Az azonosítót a `MapStorage.resolve` az aktuálisan betöltött katalógusban
+  keresi. Ismeretlen vagy törölt `id` → **Choose map**, nincs automatikus választás.
+- A betöltés és a forráshiba külön állapot (`loading`, `error`), a lejárt session
+  `signed-out`. A szerveroldali oldalkapu változatlan.
+- A [Workspace Live Map](workspace-live.md) a robot által publikált `/map`-ot
+  mutatja, nem a katalógusban kijelölt térképfájlt. A böngészőbeli választás
+  nem váltja át a robot térképét, és nem módosítja a Nav2 hazatérési célját.
 
 ---
 

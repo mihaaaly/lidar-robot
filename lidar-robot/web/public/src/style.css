@@ -464,6 +464,94 @@ svg {
     display: block;
 }
 
+/* Live views reuse the workspace cards; the demo keeps its original layout. */
+.workspace [hidden] {
+    display: none !important;
+}
+
+.workspace-view-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 22px;
+    border-top: 1px solid var(--border);
+}
+
+.workspace-view-tools .btn {
+    min-height: 34px;
+    height: auto;
+    padding: 6px 12px;
+}
+
+.workspace-view-tools .btn[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+#preview-status {
+    flex-basis: 100%;
+}
+
+.map-route-legend::before {
+    content: "";
+    width: 12px;
+    border-top: 2px dashed var(--amber);
+}
+
+.live-map-view,
+.live-map-view canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.live-map-view.is-targeting canvas {
+    cursor: crosshair;
+}
+
+.live-map-message {
+    position: absolute;
+    inset: auto 14px 14px;
+    padding: 9px 12px;
+    background: var(--chart);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+
+.workspace.is-live .panel {
+    height: auto;
+}
+
+.robot-telemetry {
+    display: grid;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.robot-telemetry dt {
+    color: var(--accent);
+}
+
+.robot-telemetry dd {
+    margin: 3px 0 0;
+    overflow-wrap: anywhere;
+}
+
+.nav-destination {
+    display: grid;
+    gap: 10px;
+}
+
+.nav-destination p {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
 .radar-legend {
     flex: 0 0 60px;
     height: 60px;
@@ -884,6 +972,74 @@ svg {
     color: #e79098;
 }
 
+/* ------------------------------------------- Stationary Nav2 action card */
+
+/* The panel is hidden by default (markup `hidden` attribute) and the script
+   only shows it when the telemetry packet carries a navigation block. */
+.panel--drive {
+    height: auto;
+    gap: 13px;
+}
+
+.panel--drive .panel-heading {
+    margin-bottom: 1px;
+}
+
+.drive-mode {
+    margin-left: auto;
+    flex: 0 0 auto;
+}
+
+.drive-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 9px 10px;
+    background: var(--amber-deep);
+    border-radius: 8px;
+    color: var(--amber);
+    font-size: 11px;
+    line-height: 1.5;
+    letter-spacing: -0.01em;
+}
+
+.drive-warning > svg {
+    flex: 0 0 auto;
+    margin-top: 1px;
+}
+
+.drive-confirm {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.5;
+    cursor: pointer;
+}
+
+.drive-confirm input {
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    margin: 1px 0 0;
+    accent-color: var(--accent);
+}
+
+.drive-confirm input:disabled {
+    cursor: not-allowed;
+}
+
+.drive-confirm:has(input:disabled) {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+.drive-status {
+    color: var(--text-dim);
+    font-weight: 500;
+}
+
 /* ------------------------------------------------------------- Status bar */
 
 .status-bar {
@@ -1004,6 +1160,10 @@ button:focus:not(:focus-visible) {
         height: auto;
     }
 
+    .panel--drive {
+        grid-column: 1 / -1;
+    }
+
     .panel--telemetry {
         min-height: 292px;
     }
@@ -1021,6 +1181,10 @@ button:focus:not(:focus-visible) {
     .panel--telemetry,
     .panel--zoom {
         min-height: 0;
+    }
+
+    .panel--drive {
+        grid-column: auto;
     }
 }
 

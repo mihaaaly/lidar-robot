@@ -31,10 +31,8 @@
     var feedLabel = "LOCAL VIEW";
     var isDemo = true;
     var liveClosest = null;
-    var ros = null;
-    var scanTopic = null;
-    var wsHost = window.location.hostname || "pi5-ros.local";
-    var rosUrl = "ws://" + wsHost + ":9090";
+    var radarInRobotFrame = false;
+    var live = window.WorkspaceLive.create({ onConnection: setConnectionState, onScan: onScanMessage, onRadar: renderRadar });
 
     var elements = {
         svg: document.getElementById("radar-svg"),
@@ -47,6 +45,8 @@
         scaleValue: document.getElementById("scale-value"),
         zoomIn: document.getElementById("zoom-in"),
         zoomOut: document.getElementById("zoom-out"),
+        telemetryNote: document.getElementById("telemetry-note"),
+        viewOrigin: document.getElementById("view-origin"),
         statusLabel: document.getElementById("status-label"),
         statusCopy: document.getElementById("status-copy"),
         statusRight: document.getElementById("status-right"),
@@ -71,7 +71,7 @@
         if (liveClosest) {
             return { x: liveClosest.x, y: liveClosest.y, text: formatMeters(liveClosest.meters) };
         }
-        return { x: CLOSEST_POINT.x, y: CLOSEST_POINT.y, text: closestText };
+        return isDemo ? { x: CLOSEST_POINT.x, y: CLOSEST_POINT.y, text: closestText } : null;
     }
 
     function buildPoints(zoom) {
@@ -134,6 +134,7 @@
 
     function buildCallout(zoom) {
         var closest = getClosest();
+        if (!closest) { return ""; }
         var hx = scaled(closest.x, CX, zoom);
         var hy = scaled(closest.y, CY, zoom);
         var elbowX = hx + 42;
@@ -172,6 +173,13 @@
         ].join("");
     }
     function renderRadar() {
+        var closest = getClosest();
+        elements.pointCount.textContent = String(scanPoints.length);
+        elements.closestDistance.textContent = closest ? closest.text : "—";
+        if (live.isMap()) { return; }
+
+        var robotFrame = isDemo || radarInRobotFrame;
+        elements.viewOrigin.textContent = robotFrame ? "Origin: robot · 0.00 / 0.00 m" : "Origin: LiDAR sensor";
         var zoom = ZOOM_LEVELS[zoomIndex];
         var ppm = Math.round(BASE_PPM * zoom);
         var markup = [
@@ -187,7 +195,7 @@
             '</defs>',
             '<rect width="1024" height="640" fill="#11171B"/>',
             '<rect width="1024" height="640" fill="url(#radar-grid-pattern)"/>',
-            buildFreeSpace(zoom),
+            isDemo ? buildFreeSpace(zoom) : "",
             buildRings(zoom),
             '<g stroke="#34444E" stroke-dasharray="4 6" stroke-dashoffset="2">',
             '<line x1="512" y1="16" x2="512" y2="624"/>',
@@ -204,32 +212,29 @@
             '<line x1="512" y1="16" x2="512" y2="624" stroke-dashoffset="-2"/>',
             '<line x1="32" y1="320" x2="992" y2="320"/>',
             '</g>',
-            '<text class="radar-text--muted" x="509" y="362" text-anchor="middle">ROBOT</text>',
+            '<text class="radar-text--muted" x="509" y="362" text-anchor="middle">' + (robotFrame ? "ROBOT" : "LIDAR") + '</text>',
             '<text x="24" y="32">' + feedTag + '</text>',
             '<text x="24" y="53">' + feedLabel + '</text>',
-            '<text class="radar-direction" x="515" y="33" text-anchor="middle">0° / FORWARD</text>',
+            '<text class="radar-direction" x="515" y="33" text-anchor="middle">0° / ' + (robotFrame ? "FORWARD" : "SENSOR") + '</text>',
             '<text class="radar-direction" x="978" y="340" text-anchor="end">90°</text>',
             '<text class="radar-direction" x="28" y="340">270°</text>',
             '<text class="radar-direction" x="511" y="612" text-anchor="middle">180°</text>',
             buildScaleBar(zoom, ppm)
         ].join("");
 
-        var closest = getClosest();
         elements.svg.innerHTML = markup;
-        elements.pointCount.textContent = String(scanPoints.length || 720);
-        elements.closestDistance.textContent = closest.text;
         elements.scaleValue.textContent = String(ppm);
         elements.zoomIn.disabled = zoomIndex >= ZOOM_LEVELS.length - 1;
         elements.zoomOut.disabled = zoomIndex <= 0;
         elements.svg.setAttribute(
             "aria-label",
-            "Illustrative LiDAR scan of a room with " + (scanPoints.length || 720) +
-            " measurement points, the robot at the origin and the closest object " +
-            closest.text.replace(",", ".") + " metres away. Scale: " + ppm + " pixels per metre."
+            (isDemo ? "Illustrative" : "Live") + " LiDAR radar with " + scanPoints.length + " measurement points. " +
+            "Scale: " + ppm + " pixels per metre."
         );
     }
 
     function changeZoom(step) {
+        if (live.zoom(step)) { return; }
         var next = zoomIndex + step;
 
         if (next < 0 || next > ZOOM_LEVELS.length - 1 || next === zoomIndex) {
@@ -242,12 +247,12 @@
 
     function setMode(isDemoMode) {
         isDemo = isDemoMode;
+        window.WorkspaceManualControl.setDemoMode(isDemoMode);
         elements.modeToggle.setAttribute("aria-checked", String(isDemoMode));
-        elements.connectionBadge.classList.toggle("is-live", !isDemoMode);
-        elements.statusLabel.classList.toggle("is-live", !isDemoMode);
-
         if (isDemoMode) {
-            disconnectROS();
+            live.stop();
+            elements.connectionBadge.classList.remove("is-live");
+            elements.statusLabel.classList.remove("is-live");
             scanPoints = staticScanPoints.slice();
             liveClosest = null;
             feedTag = "SAMPLE / 001";
@@ -261,25 +266,13 @@
             elements.statusLabel.textContent = "DEMO SESSION";
             elements.statusCopy.textContent = "The displayed environment is an illustration.";
             elements.statusRight.textContent = "ROS /scan · Live data stream disabled";
+            elements.telemetryNote.textContent = "Simulated values, not live telemetry.";
         } else {
             feedTag = "LIVE / SCAN";
             feedLabel = "LIVE VIEW";
-            elements.radarBadge.textContent = "LIVE";
-            elements.radarBadge.classList.remove("badge--demo");
-            elements.radarBadge.classList.add("badge--live");
-            elements.dataSourceText.textContent = "Live measurement via ROS bridge (" + rosUrl + ")";
-            elements.modeLabel.textContent = "Live Mode (connecting…)";
-            elements.connectionText.textContent = "Connecting to " + rosUrl + "…";
-            elements.statusLabel.textContent = "LIVE OFFLINE";
-            elements.statusCopy.textContent = "No ROS bridge connection. The sample scan is still shown.";
-            elements.statusRight.textContent = "ROS /scan · Bridge unreachable";
-            connectROS();
+            onScanMessage(null);
+            live.start();
         }
-
-        if (window.WorkspaceManualControl) {
-            window.WorkspaceManualControl.setDemoMode(isDemoMode);
-        }
-
         renderRadar();
     }
 
@@ -295,6 +288,7 @@
 
     if (elements.signOut) {
         elements.signOut.addEventListener("click", function () {
+            var previousDemoMode = isDemo;
             var finished = false;
             var failed = false;
             var timer = null;
@@ -321,10 +315,14 @@
 
                 failed = true;
                 elements.signOut.disabled = false;
+                elements.modeToggle.disabled = false;
+                setMode(previousDemoMode);
                 window.alert("Could not sign out. Check the connection and try again.");
             }
 
+            setMode(true);
             elements.signOut.disabled = true;
+            elements.modeToggle.disabled = true;
 
             if (window.Session && typeof window.Session.logout === "function") {
                 /* Ask the server to revoke the session and clear the HttpOnly
@@ -357,93 +355,49 @@
         changeZoom(-1);
     });
 
-    function setConnectionState(connected) {
-        if (connected) {
-            elements.connectionBadge.classList.add("is-live");
-            elements.statusLabel.classList.add("is-live");
-            elements.connectionText.textContent = "Live connection · " + rosUrl;
-            elements.statusLabel.textContent = "LIVE";
-            elements.statusCopy.textContent = "Receiving live LiDAR /scan telemetry.";
-            elements.statusRight.textContent = "ROS /scan · Live data stream";
-        }
+    function setConnectionState(state, description) {
+        var connected = state === "connected";
+        var label = connected ? "LIVE" : state === "connecting" ? "WAITING" : state === "idle" ? "IDLE" : "OFFLINE";
+        elements.connectionBadge.classList.toggle("is-live", connected);
+        elements.statusLabel.classList.toggle("is-live", connected);
+        elements.radarBadge.classList.toggle("badge--live", connected);
+        elements.radarBadge.classList.toggle("badge--demo", !connected);
+        elements.radarBadge.textContent = label;
+        elements.modeLabel.textContent = "Live Mode";
+        elements.connectionText.textContent = description;
+        elements.statusLabel.textContent = connected ? label : "LIVE " + label;
+        elements.statusCopy.textContent = connected ? "Receiving live telemetry. Route planning does not move the robot." : "No live robot data is being shown.";
+        elements.statusRight.textContent = "ROS · Stationary preview";
+        elements.dataSourceText.textContent = "Robot data via the web server";
     }
 
-    function connectROS() {
-        if (typeof ROSLIB === "undefined") {
-            elements.connectionText.textContent = "roslib.js not loaded · No live connection";
-            elements.statusRight.textContent = "ROS /scan · roslib missing";
-            return;
-        }
-
-        if (ros) {
-            return;
-        }
-
-        ros = new ROSLIB.Ros({ url: rosUrl });
-
-        ros.on("connection", function () {
-            if (!isDemo) {
-                setConnectionState(true);
-            }
-        });
-
-        ros.on("error", function () {
-            if (!isDemo) {
-                elements.connectionText.textContent = "Robot unreachable (" + rosUrl + ")";
-                elements.statusLabel.textContent = "LIVE OFFLINE";
-                elements.statusCopy.textContent = "Could not reach the ROS bridge. The sample scan is shown.";
-                elements.statusRight.textContent = "ROS /scan · Bridge unreachable";
-            }
-        });
-
-        ros.on("close", function () {
-            if (!isDemo) {
-                elements.connectionText.textContent = "Connection closed (" + rosUrl + ")";
-                elements.statusLabel.textContent = "LIVE OFFLINE";
-                elements.statusCopy.textContent = "No ROS bridge connection. The sample scan is still shown.";
-                elements.statusRight.textContent = "ROS /scan · Bridge unreachable";
-            }
-        });
-
-        scanTopic = new ROSLIB.Topic({
-            ros: ros,
-            name: "/scan",
-            messageType: "sensor_msgs/msg/LaserScan"
-        });
-
-        scanTopic.subscribe(onScanMessage);
-    }
-
-    function disconnectROS() {
-        if (scanTopic) {
-            scanTopic.unsubscribe();
-            scanTopic = null;
-        }
-        if (ros) {
-            ros.close();
-            ros = null;
-        }
-    }
-
-    function onScanMessage(msg) {
-        if (isDemo || !msg || !msg.ranges) {
+    function onScanMessage(msg, laserInBase) {
+        if (isDemo) { return; }
+        radarInRobotFrame = Boolean(laserInBase);
+        if (!msg) {
+            scanPoints = [];
+            liveClosest = null;
+            elements.telemetryNote.textContent = "Waiting for fresh LiDAR measurements.";
+            renderRadar();
             return;
         }
 
         var points = [];
         var minDistance = Infinity;
         var minPoint = null;
-        var angle = msg.angle_min;
+        var angle = msg.angle_min + (laserInBase ? laserInBase.yaw : 0);
+        var originX = laserInBase ? laserInBase.x : 0;
+        var originY = laserInBase ? laserInBase.y : 0;
 
         for (var i = 0; i < msg.ranges.length; i += 1) {
             var r = msg.ranges[i];
-            if (r === null || r === undefined || isNaN(r) || r < msg.range_min || r > msg.range_max) {
+            if (!Number.isFinite(r) || r < msg.range_min || r > msg.range_max) {
                 angle += msg.angle_increment;
                 continue;
             }
 
-            var x = CX - (r * Math.sin(angle)) * BASE_PPM;
-            var y = CY - (r * Math.cos(angle)) * BASE_PPM;
+            var x = CX - (originY + r * Math.sin(angle)) * BASE_PPM;
+            var y = CY - (originX + r * Math.cos(angle)) * BASE_PPM;
             points.push([x, y]);
 
             if (r < minDistance) {
@@ -456,9 +410,13 @@
 
         scanPoints = points;
         liveClosest = minPoint ? { x: minPoint.x, y: minPoint.y, meters: minDistance } : null;
+        elements.telemetryNote.textContent = "Live LiDAR measurements.";
         renderRadar();
     }
 
+    window.addEventListener("pagehide", live.stop);
+    window.addEventListener("pageshow", function (event) {
+        if (event.persisted) { setMode(window.Session ? window.Session.getDemoMode() : true); }
+    });
     setMode(window.Session ? window.Session.getDemoMode() : true);
-    renderRadar();
 })();

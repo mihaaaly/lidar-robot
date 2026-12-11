@@ -491,8 +491,9 @@ test("a real session opens the map and workspace pages and redirects /auth.html"
     assert.match(root.text, /Map Selection/);
     assert.equal(workspace.status, 200);
     assert.match(workspace.text, /Sensor Workspace/);
-    assert.match(workspace.text, /id="workspace-map"/);
-    assert.match(workspace.text, /No map selected/);
+    assert.match(workspace.text, /id="workspace-map"[^>]*data-state="loading"/);
+    assert.match(workspace.text, /id="workspace-map-name">Loading maps…</);
+    assert.match(workspace.text, /src\/map-library\.js/);
     assert.match(workspace.text, /src\/workspace-map\.js/);
     assert.equal(auth.status, 302);
     assert.equal(auth.headers.get("location"), "/");

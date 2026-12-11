@@ -128,7 +128,7 @@
             </div>
             <div class="data-source">
                 <img class="icon" src="assets/icons/flask-conical.svg" alt="" width="15" height="15">
-                <span>Illustrative sample maps — not a live environment</span>
+                <span id="library-source">Illustrative sample maps — not a live environment</span>
             </div>
         </div>
 
@@ -138,9 +138,9 @@
                     <div class="library-heading">
                         <div class="library-title-row">
                             <h2 id="library-title">Choose your environment</h2>
-                            <span class="library-count mono" id="library-count">04 MAPS</span>
+                            <span class="library-count mono" id="library-count">—</span>
                         </div>
-                        <p class="library-description">Select a saved map to explore it in the Sensor Workspace.</p>
+                        <p class="library-description">Select a saved map, or <a class="link-button" href="workspace.html">open the Sensor Workspace</a> without selecting one.</p>
                     </div>
                     <button class="import-button" id="import-map" type="button">
                         <img class="icon" src="assets/icons/upload.svg" alt="" width="14" height="14">
@@ -151,7 +151,7 @@
                 <div class="library-toolbar">
                     <div class="search-field">
                         <img class="icon" src="assets/icons/search.svg" alt="" width="16" height="16">
-                        <label class="sr-only" for="map-search">Search maps by name or ID</label>
+                        <label class="sr-only" for="map-search" id="map-search-label">Search maps by name or ID</label>
                         <input id="map-search" type="search" placeholder="Search maps by name or ID..." autocomplete="off">
                     </div>
                     <div class="sort-field">
@@ -169,11 +169,11 @@
                     <div class="filter-group" role="group" aria-label="Filter maps">
                         <button class="filter-chip is-active" id="filter-all" type="button" data-filter="all" aria-pressed="true">
                             <span>All maps</span>
-                            <span class="filter-count mono" id="count-all">4</span>
+                            <span class="filter-count mono" id="count-all">0</span>
                         </button>
                         <button class="filter-chip" id="filter-recent" type="button" data-filter="recent" aria-pressed="false">
                             <span>Recent</span>
-                            <span class="filter-count mono" id="count-recent">2</span>
+                            <span class="filter-count mono" id="count-recent">0</span>
                         </button>
                     </div>
                     <div class="view-toggle" role="group" aria-label="Library view">
@@ -190,7 +190,12 @@
                     </div>
                 </div>
 
-                <div class="map-grid" id="map-grid" role="listbox" aria-label="Saved maps"></div>
+                <div class="map-grid" id="map-grid" role="listbox" aria-label="Saved maps" hidden></div>
+                <div class="catalog-status" id="catalog-status">
+                    <p id="catalog-message" role="status">Loading maps…</p>
+                    <button class="import-button" id="catalog-retry" type="button" hidden>Retry</button>
+                    <a class="link-button" id="catalog-sign-in" href="auth.html#/auth" hidden>Sign in</a>
+                </div>
 
                 <p class="map-empty" id="map-empty" role="status" hidden>
                     No maps match this search. <button class="link-button" id="clear-search" type="button">Clear search</button>
@@ -198,20 +203,20 @@
 
                 <p class="library-note">
                     <img class="icon" src="assets/icons/folder-open.svg" alt="" width="16" height="16">
-                    <span>Demo library · Maps are stored locally. Selecting a map does not send commands to a robot.</span>
+                    <span id="library-note">Demo library · Selecting a map does not send commands to a robot.</span>
                 </p>
             </section>
 
-            <aside class="map-context" aria-labelledby="context-title">
+            <aside class="map-context" id="map-context" aria-labelledby="context-title" hidden>
                 <div class="context-header">
                     <div class="context-title">
                         <img class="icon" src="assets/icons/map.svg" alt="" width="17" height="17">
                         <h2 id="context-title">Selected map</h2>
                     </div>
-                    <span class="demo-badge mono">DEMO PREVIEW</span>
+                    <span class="demo-badge mono catalog-demo-only">DEMO PREVIEW</span>
                 </div>
 
-                <div class="context-map">
+                <div class="context-map catalog-demo-only">
                     <svg id="context-map-svg" viewBox="0 0 520 260" role="img" aria-label="Occupancy map preview"></svg>
                     <span class="context-scale mono" aria-hidden="true"></span>
                     <span class="context-scale-label mono">5 meters</span>
@@ -219,7 +224,7 @@
                     <span class="context-orientation mono">N ↑</span>
                 </div>
 
-                <div class="context-legend">
+                <div class="context-legend catalog-demo-only">
                     <span class="legend-item">
                         <span class="legend-dot" aria-hidden="true"></span>
                         Mapped boundary
@@ -234,26 +239,26 @@
                 <div class="context-details" id="context-details" aria-live="polite">
                     <div class="context-identity">
                         <div class="context-name-row">
-                            <h3 id="context-name">Robotics lab</h3>
-                            <span class="context-id mono" id="context-id">MAP-001</span>
+                            <h3 id="context-name"></h3>
+                            <span class="context-id mono catalog-demo-only" id="context-id"></span>
                         </div>
-                        <p class="context-description" id="context-description">Indoor test environment with two rooms and a central passage.</p>
+                        <p class="context-description catalog-demo-only" id="context-description"></p>
                     </div>
 
                     <dl class="context-metadata">
-                        <div class="context-property">
+                        <div class="context-property catalog-demo-only">
                             <dt>Mapped area</dt>
                             <dd class="mono" id="meta-area">240 m²</dd>
                         </div>
-                        <div class="context-property">
+                        <div class="context-property catalog-demo-only">
                             <dt>Dimensions</dt>
                             <dd class="mono" id="meta-dimensions">20 × 12 m</dd>
                         </div>
-                        <div class="context-property">
+                        <div class="context-property catalog-demo-only">
                             <dt>Resolution</dt>
                             <dd class="mono" id="meta-resolution">0.05 m / px</dd>
                         </div>
-                        <div class="context-property">
+                        <div class="context-property catalog-demo-only">
                             <dt>Coordinate frame</dt>
                             <dd class="mono" id="meta-frame">map</dd>
                         </div>
@@ -261,7 +266,7 @@
                             <dt>Base point</dt>
                             <dd class="mono" id="meta-base">0.00 / 0.00 m</dd>
                         </div>
-                        <div class="context-property">
+                        <div class="context-property catalog-demo-only">
                             <dt>Last updated</dt>
                             <dd class="mono" id="meta-updated">Today, 09:42</dd>
                         </div>
@@ -270,22 +275,22 @@
                     <div class="context-file">
                         <img class="icon" src="assets/icons/file.svg" alt="" width="13" height="13">
                         <span class="file-name mono" id="file-name">robotics_lab.yaml</span>
-                        <span class="file-format mono" id="file-format">+ PGM · 1.2 MB</span>
+                        <span class="file-format mono catalog-demo-only" id="file-format">+ PGM · 1.2 MB</span>
                     </div>
 
-                    <p class="context-notice">
+                    <p class="context-notice catalog-demo-only">
                         <img class="icon" src="assets/icons/unplug.svg" alt="" width="15" height="15">
                         <span>No robot connected. You can explore this sample map; navigation and robot commands remain disabled.</span>
                     </p>
 
-                    <a class="open-workspace" id="open-workspace" href="workspace.html">
+                    <button class="open-workspace" id="open-workspace" type="button" disabled>
                         <span>Open in Sensor Workspace</span>
                         <img class="icon" src="assets/icons/arrow-right.svg" alt="" width="16" height="16">
-                    </a>
+                    </button>
 
                     <p class="context-note">
                         <img class="icon" src="assets/icons/info.svg" alt="" width="12" height="12">
-                        <span>Opens a preview only. A robot will not be connected automatically.</span>
+                        <span id="context-note">Opens a preview only. A robot will not be connected automatically.</span>
                     </p>
                 </div>
             </aside>
@@ -306,6 +311,7 @@
     <script src="src/session.js"></script>
     <script src="src/maps-data.js"></script>
     <script src="src/map-storage.js"></script>
+    <script src="src/map-library.js"></script>
     <script src="src/maps.js"></script>
 </body>
 </html>
