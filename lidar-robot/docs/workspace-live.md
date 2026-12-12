@@ -1,4 +1,4 @@
-# Sensor Workspace — álló robotos előnézet
+# Sensor Workspace – élő adatok, térképezés és útvonaltervezés
 
 A demó a beépített mintaradar. A **Live Mode** kizárólag a bejelentkezett Node
 webszerveren keresztül éri el a robot adatait. Ha nincs konfigurálva az előnézet,
@@ -35,8 +35,8 @@ töltődik be. A külön állópróba rögzített térképet használ, nem élő
 
 A Workspace kézi panelje ettől külön működik: a [kézi vezérlés](workspace-manual-control.md)
 csak konfigurált és elérhető adapterrel aktív. A **Sensors off** az előnézetet
-állítja le, nem a hajtást; a kézi **STOP** a hajtásra vonatkozik. A két profil
-közös Pi-próbája még nincs igazolva.
+állítja le, nem a hajtást; a kézi **STOP** a hajtásra vonatkozik. A teljes bemutató
+ellenőrzési pontjait a [demó menete](project/ROADMAP.md) foglalja össze.
 
 ### Élő térkép mentése
 
@@ -58,7 +58,7 @@ A külön engedélyezett `--stationary-navigation` profil valódi Nav2 actiont k
 de nem indít motorvezérlőt. A vezérlő kimenete a helyi
 `/workspace_stationary/velocity` diagnosztikai témára kerül, nem `/cmd_vel`-re.
 A motortáp maradjon fizikailag lekapcsolva. A Pi-próba előfeltételei:
-[telepítés](../deploy/README.md#36-nav2-próba-lekapcsolt-motortáppal).
+[telepítés](../deploy/README.md#nav2-próba-lekapcsolt-motortáppal).
 
 1. **Live Mode → Route planning → Live Map**. Ellenőrizd a kezdőpontot, az
    irányt és a LiDAR-illeszkedést az aktuális Nav2-térképen. Az álló próba a

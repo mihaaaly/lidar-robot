@@ -1,22 +1,9 @@
-# server/ — auth backend and web host
+# Node.js web server
 
-Zero-dependency Node.js service that provides the real, server-side session
-for the LiDAR robot web UI. It serves `/api/auth/*` and the read-only `/api/maps`, hosts the static
-files from `../web/public`, and gates the protected pages server-side.
-
-- **Runtime:** Node.js **>= 22.16** (`node:sqlite` and its `backup()` API).
-- **Dependencies:** none. No `npm install`, no build step.
-- **Database:** one SQLite file (WAL), default `server/data/auth.db`.
-- **Ports:** `8787` locally, `8080` on the Raspberry Pi (the existing URL).
-- **TLS:** not included. Designed for a trusted LAN; `COOKIE_SECURE` and
-  `TRUST_PROXY` are ready for a future Nginx + TLS reverse proxy.
-
-The static demo (`webui.service`, `python3 -m http.server`) still works and does
-not need this service; the demo login is client-side only. Node marks the HTML
-it serves so the frontend knows to use the real API. API failures never switch
-a Node-served page to demo authentication.
-
----
+The server hosts the UI, checks sessions and forwards authenticated requests
+to the [robot services](../docs/interface.md). Requires **Node.js ≥ 22.16**
+for SQLite backup support. No runtime npm dependencies or build step.
+Use a trusted LAN or a TLS reverse proxy; the server itself uses HTTP.
 
 ## Running locally
 
@@ -49,12 +36,9 @@ AUTH_PORT=8787 AUTH_DB_PATH=/tmp/lidar-dev/auth.db \
    the name and base point are unchanged.
 3. Stop the fixture and reload the selector. It shows an error, not demo maps.
    Restart the fixture and click **Retry** to restore the catalog.
-4. For the independent static demo, serve `lidar-robot/web/public` with
-   `python3 -m http.server 8080 --bind 127.0.0.1` and sign in at
-   `http://127.0.0.1:8080/auth.html#/auth` with sample credentials. The four
-   bundled maps and the sample radar appear without API requests. Use a
-   separate hostname or browser profile if hosting anything less trusted:
-   browsers share cookies across ports on the same host.
+
+For the [static demo](../../README.md#static-ui-demo), use a separate browser
+profile. Cookies are shared across ports on the same host.
 
 ## Quality gate
 
@@ -65,10 +49,8 @@ npm run check     # syntax checks for the server, browser scripts and tests
 npm run typecheck # tsc -p . (checkJs, strictNullChecks) — needs tsc installed
 ```
 
-The map-save integration test uses Python 3.10+ to run the real loopback preview
-with a simulated grid. It needs no ROS installation. Type checking uses TypeScript
-is installed transiently and **never** added to `package.json`, so the service stays
-dependency-free at runtime:
+Map-save tests require Python 3.10+ but no ROS installation. Install the
+type-check tools locally in `lidar-robot/server` without changing the manifest:
 
 ```bash
 npm install --no-save --no-package-lock typescript@5 @types/node@22
@@ -87,14 +69,7 @@ When changing Node compatibility, repeat the checks on Node 22 and 24.
 Type checking deliberately excludes `test/` for now — the test helpers are dynamic
 fixtures; the server code is what is checked.
 
-```bash
-npm test          # node --test test/*.test.js
-npm run test:api  # integration tests only
-node --check server.js
-```
-
-Tests use `node:test` and the built-in `fetch`; they need no dependencies and
-write their temp databases outside `server/data`.
+Tests use temporary databases outside `server/data`.
 
 The optional Chromium smoke tests cover auth, offline and demo modes, and
 Workspace behavior using local fixtures (no Pi, ROS, or motors). With an
@@ -183,8 +158,7 @@ origin. It forwards no incoming cookies, headers or query, and follows no
 redirects. The entire upstream request has a 2 s deadline and a 256 KiB
 response limit. Only the filename is returned, not an internal path or link.
 IDs are SHA-256 hashes of the exact name with a `catalog-` prefix; duplicate
-names are a source error. The deployed response and loopback access on the Pi
-have not been verified.
+names are a source error. See [hardware verification](../docs/project/STATUS.md).
 
 Validation messages match the frontend: name 2–80 characters, email pattern and
 max 254 characters, password 12–1024 with a number and a non-alphanumeric,
@@ -220,34 +194,7 @@ SHA-256 hex) and never written to logs.
 
 ## Database
 
-Schema v1 (`PRAGMA user_version = 1`), created in one transaction on first
-start:
-
-```sql
-PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
-PRAGMA foreign_keys = ON;
-PRAGMA busy_timeout = 5000;
-
-CREATE TABLE users (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  email         TEXT    NOT NULL UNIQUE COLLATE NOCASE,
-  name          TEXT    NOT NULL,
-  password_hash TEXT    NOT NULL,
-  created_at    INTEGER NOT NULL,
-  updated_at    INTEGER NOT NULL
-) STRICT;
-
-CREATE TABLE sessions (
-  token_hash TEXT    PRIMARY KEY,
-  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
-  remember   INTEGER NOT NULL DEFAULT 0,
-  ip         TEXT,
-  user_agent TEXT
-) STRICT;
-```
+See [lib/db.js](lib/db.js) for the SQLite schema and startup checks.
 
 - Emails are stored trimmed and lowercased; timestamps are milliseconds.
 - Passwords use scrypt (`N=16384, r=8, p=1`, 16-byte salt, 64-byte key) stored
@@ -340,7 +287,7 @@ check). HTML is `no-store`, assets are `no-cache` (revalidate; no ETag/304).
   the LAN traffic itself (HTTP, no TLS). Use a trusted network or a later TLS
   reverse-proxy round.
 
-The stationary Workspace uses session-gated `GET /api/workspace/telemetry`
+The Workspace uses session-gated `GET /api/workspace/telemetry`
 and origin-checked `POST /api/workspace/mode`, `/api/workspace/plan` and
 `/api/workspace/navigation`. The preview cannot command velocity or proxy raw
 ROS. Navigation is an opt-in stationary Nav2 bench workflow: only opaque ticket

@@ -8,7 +8,7 @@ A Raspberry Pi 5 mobile robot with a browser-based **Sensor Workspace**. Use it 
 
 **Route planning does not move the robot.** The Workspace can show a Nav2 path, but it does not follow that path or drive home automatically. Only Manual Control can move the robot from the Workspace.
 
-[Try it locally](#try-it-locally) · [Deploy on the Pi](#deploy-on-the-pi) · [Test results](lidar-robot/docs/project/STATUS.md) · [Roadmap](lidar-robot/docs/project/ROADMAP.md)
+[Try it locally](#try-it-locally) · [Deploy on the Pi](#deploy-on-the-pi) · [Verified features](lidar-robot/docs/project/STATUS.md) · [Demo checklist](lidar-robot/docs/project/ROADMAP.md)
 
 ![Sensor Workspace showing a 360° LiDAR scan, distance rings and the nearest obstacle at 1.21 m](assets/sensor-workspace-demo.png)
 
@@ -21,10 +21,10 @@ A Raspberry Pi 5 mobile robot with a browser-based **Sensor Workspace**. Use it 
 | Sign-in and map selection | The Node.js server protects pages and APIs. Selecting a catalog entry opens it in the Workspace without changing the robot’s active map. |
 | Live telemetry | View LiDAR scans, pose, odometry and IMU data. If the preview service is unavailable, Live Mode reports that it is offline rather than showing sample data. |
 | Mapping | Build a SLAM map and save a snapshot to the catalog. Saving does not switch the planning map. |
-| Route planning | Preview a path on a saved map. Mapping and Route Planning are separate modes so they do not publish competing maps. |
+| Route planning | Preview a path on the live SLAM map or localize on a saved map and plan there. |
 | Manual control | Hold a direction to drive. A separate robot-side watchdog handles lost commands. |
 
-**Hardware verification:** Four-direction driving and a small map save/reload were tested on the Pi in separate trials. The full catalog integration on the Pi and physical stopping time still need verification. The [project status](lidar-robot/docs/project/STATUS.md) distinguishes local tests from hardware trials.
+**Demo goal:** Repeat the full workflow on the Pi after a restart. Driving to a selected goal is a separate experiment, not a requirement for this demo.
 
 ## Try it locally
 

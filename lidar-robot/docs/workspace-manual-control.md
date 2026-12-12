@@ -1,8 +1,7 @@
 # Workspace — kézi vezérlés
 
-A Workspace **Manual Control** panelje a korábbi, bázispontra küldő gomb helyén van.
-A térképválasztás és a LiDAR-nézet nem változik. Ez nem útvonaltervezés, és a kézi
-vezérlés elérhetősége független a `/scan` kapcsolatától.
+A kézi vezérlés a térképtől és a LiDAR-kapcsolattól független. A **Sensors off**
+nem állítja meg a robotot. A fizikai lekapcsoló mindig legyen elérhető.
 
 ## Használat
 
@@ -76,26 +75,13 @@ Demo módot. Nyomva tartott **Forward** mellett a terminálon `[0.2, 0.0]`,
 elengedésre `[0.0, 0.0]` jelenik meg. A próba `Ctrl+C`-vel állítható le. A
 motor nélküli próbához nem kell ROS bridge vagy térképkatalógus.
 
-## Pi-próba: ROS-üzenetek, motor nélkül
+## Ellenőrzés a roboton
 
-Kikapcsolt motortáppal, Jazzy alatt sikerült a próba: ideiglenes Node a
-`127.0.0.1:8787` címen → privát Unix socket → illesztő → `/cmd_vel` → passzív
-`Twist` feliratkozó. A próba a 101-es ROS domainen, kizárólag localhoston futott.
-Nem indult motorvezérlő, és az éles systemd-szolgáltatásokhoz nem nyúltunk.
+Kövesd a [telepítési útmutatót](../deploy/README.md#kézi-vezérlés). Először
+lekapcsolt motortáppal ellenőrizd a **Ready** jelzést. Ezután stabilan felemelt
+kerekekkel próbáld ki az irányokat, az elengedést, a STOP-ot és a kapcsolatvesztést.
+Ha a robot nem áll meg, kapcsold le a motortápot, és ne folytasd a próbát.
 
-- Mind a négy irányban a várt `Twist` érkezett, elengedésre és STOP-ra nulla.
-- A második foglalást és a régi foglaláshoz tartozó késői kéréseket az API
-  `409`-cel utasította el.
-- Elengedés és újabb életjel nélkül 506 ms telt el az utolsó mozgásparancs és
-  az első nulla `Twist` vétele között. Ez az üzenetváltást méri, nem a mechanikai megállást.
-
-## Pi-próba: kerékmozgás a Workspace-ből
-
-A kezelő ideiglenes, SSH-alagúton át megnyitott Workspace-ből igazolta, hogy a
-robot mind a négy iránygombra a várt módon mozgott. A mechanikai megállási időt
-nem mértük. A próba után a motortápot lekapcsolták és a próba folyamatai leálltak.
-
-A rendes indítást a [telepítési útmutató](../deploy/README.md#kézi-vezérlés)
-írja le. Új telepítés ellenőrzésénél a kerekeket előbb emeld fel, és a
-motortáp csak a Ready állapot és a szabad kerékút ellenőrzése után legyen aktív.
-A fizikai lekapcsoló legyen kéznél.
+A motor nélküli ROS-próbán az utolsó mozgásparancs után 506 ms múlva érkezett
+az első nulla sebességüzenet életjel hiányában. Ez **nem** a fizikai megállási idő.
+A [státusz](project/STATUS.md) külön jelzi a tényleges mozgáspróba eredményét.
