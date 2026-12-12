@@ -7,6 +7,10 @@ Belépés után válaszd a **Live Mode**-ot. Induláskor a robot áll, az előn�
 `idle` állapotú. A **Mapping** indítja a LiDAR-t és a SLAM-ot. A kézi panelen
 külön ellenőrizd a **Ready** jelzést. A **Sensors off** nem állítja meg a hajtást.
 
+Mentett térképen a helymeghatározás után a [felügyelt célkövetés](../docs/workspace-live.md#felügyelt-célkövetés-mentett-térképen)
+külön megerősítéssel indítható. Az élő SLAM csak útvonalat számol.
+A közös akkumulátor a LiDAR-t is táplálja.
+
 [Bemutató menete](../docs/project/ROADMAP.md) · [Élő nézet és tervezés](../docs/workspace-live.md) · [Kézi vezérlés](../docs/workspace-manual-control.md)
 
 ### Ha valamelyik funkció nem elérhető
@@ -14,10 +18,10 @@ külön ellenőrizd a **Ready** jelzést. A **Sensors off** nem állítja meg a 
 A Pi-n ellenőrizd a szolgáltatásokat és az előnézetet:
 
 ```bash
-systemctl is-active lidar-auth nodered lidar-workspace-preview lidar-manual-control lidar-motor-controller
+systemctl is-active lidar-auth nodered lidar-workspace-preview lidar-motor-controller
 curl -fsS http://127.0.0.1:19190/telemetry
 curl -fsS http://127.0.0.1:1880/api/maps
-journalctl -u lidar-auth -u lidar-workspace-preview -u lidar-manual-control -u lidar-motor-controller -n 80
+journalctl -u lidar-auth -u lidar-workspace-preview -u lidar-motor-controller -n 80
 ```
 
 A működő weboldal önmagában nem igazolja a robot kapcsolatát. A
@@ -85,10 +89,15 @@ A wrapper az `/etc/lidar-auth.env` beállításait használja. [Fiókkezelés é
 
 ## Kézi vezérlés
 
-A webkiszolgáló elindíthatja a kézi adaptert és azon keresztül a motorvezérlőt.
+Az integrált Workspace indítja a motorvezérlőt és maga kezeli a kézi adaptert.
+A külön `lidar-manual-control.service` maradjon leállítva. Közös kimenet:
+`/supervised_drive`, 78-as ROS-domain, helyi Fast DDS UDP-profillal.
+Ne fusson mellette rosbridge, más parancskiadó vagy másik motorvezérlő.
 A `MANUAL_CONTROL_SOCKET` értéke `/run/lidar-manual-control/control.sock`;
-az env fájlban ne írd felül üres sorral. A 101-es helyi ROS-tartományban
-ne fusson rosbridge, más parancskiadó vagy másik motorvezérlő.
+az env fájlban ne írd felül üres sorral. A Node `WORKSPACE_SHARED_DRIVE=1`
+beállítása csak a közös vezérlővel használható. A programot és a szolgáltatásokat
+együtt frissítsd: az integrált profil a `--live-planning --supervised-drive --manual-socket`
+kapcsolókat használja, a korábbi `--short-goal` nélkül.
 
 Az első próbán a kerekek legyenek stabilan felemelve. Csak a **Ready** jelzés
 és a szabad kerékút ellenőrzése után adj motortápot. A fizikai lekapcsoló

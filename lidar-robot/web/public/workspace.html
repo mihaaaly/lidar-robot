@@ -99,11 +99,11 @@
                     </div>
                 </div>
 
-                <div class="workspace-view-tools" id="preview-modes" role="group" aria-label="Stationary robot mode" hidden>
+                <div class="workspace-view-tools" id="preview-modes" role="group" aria-label="Robot mode" hidden>
                     <button class="btn" type="button" data-preview-mode="mapping" aria-pressed="false" disabled>Mapping</button>
                     <button class="btn" type="button" data-preview-mode="planning" aria-pressed="false" disabled>Route planning</button>
                     <button class="btn" type="button" data-preview-mode="idle" aria-pressed="false" disabled>Sensors off</button>
-                    <p class="note mono" id="preview-status" role="status">Connecting to stationary preview…</p>
+                    <p class="note mono" id="preview-status" role="status">Connecting to workspace…</p>
                 </div>
                 <div class="workspace-view-tools" id="workspace-view-tools" role="group" aria-label="Workspace view" hidden>
                     <button class="btn" type="button" id="show-radar" aria-pressed="true">Radar</button>
@@ -284,13 +284,8 @@
                 </section>
 
                 <!--
-                    Stationary Nav2 action verification, phase 1 only: the
-                    robot is expected to sit still with the physical motor
-                    power disconnected. The panel stays hidden until the
-                    telemetry packet carries a navigation block; the logic
-                    lives in src/workspace-navigation.js. It never paints a
-                    motor-ready state - the operator has to confirm the
-                    disconnected power supply for every start.
+                    workspace-navigation.js selects the saved-map drive or
+                    disconnected bench controls from robot telemetry.
                 -->
                 <section class="card panel panel--drive" id="stationary-nav-panel" aria-labelledby="stationary-nav-title" hidden>
                     <div class="panel-heading">
@@ -319,7 +314,7 @@
                     <button class="btn btn--wide" id="stationary-nav-start" type="button" disabled>Start stationary Nav2 test</button>
                     <button class="btn btn--wide" id="stationary-nav-stop" type="button" disabled>Stop stationary Nav2 test</button>
                     <p class="note note--plain drive-status" id="stationary-nav-note" role="status" aria-live="polite" aria-atomic="true">Waiting for the robot's navigation status.</p>
-                    <p class="note note--plain">One Nav2 action per start, plus a short lease keepalive while this page stays focused. Ending the keepalive always sends Stop; Calculate route stays plan-only.</p>
+                    <p class="note note--plain">Keep this page focused during navigation. Calculate route only shows the path; each start requires confirmation.</p>
                 </section>
             </aside>
         </main>

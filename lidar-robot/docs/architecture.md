@@ -10,13 +10,14 @@ a kapcsolatok áttekintését, az [interfészleírás](interface.md) az üzenete
 | `lidar-auth.service` | Kiszolgálja a felületet a 8080-as porton, ellenőrzi a munkamenetet és továbbítja a kéréseket. |
 | `nodered.service` | A Node helyben, a 1880-as porton olvassa a térképkatalógust. A Workspace nem használja a régi Go Home folyamatot. |
 | `lidar-workspace-preview.service` | A 19190-es helyi porton adja a telemetriát. A 78-as ROS 2 tartományban térképez, ment és útvonalat számol. |
-| `lidar-manual-control.service` | Privát Unix socketen fogad kézi parancsot. A 101-es ROS 2 tartományban küld sebességet, életjel hiányában nullát. |
-| `lidar-motor-controller.service` | Fogadja a kézi vezérlés parancsait. Saját leállítási időkorlátja is van. |
+| `lidar-motor-controller.service` | A Workspace közös `/supervised_drive` kimenetét fogadja. Saját leállítási időkorlátja is van. |
 
 Az [integrált indítás](../deploy/README.md) után a robot nem mozog. A tervező
 élő SLAM-térképet vagy mentett térképet használ, a kettő nem adja ki egyszerre
-a `/map` témát. A tervező nem vezérli a motorokat. A **Sensors off** csak az
-előnézetet állítja le; a **STOP** a [kézi vezérléshez](workspace-manual-control.md) tartozik.
+a `/map` témát. Az útvonal kiszámítása nem indít mozgást. A Workspace a privát
+socketen érkező [kézi vezérlést](workspace-manual-control.md) és a mentett térképen
+külön indított [célkövetést](workspace-live.md#felügyelt-célkövetés-mentett-térképen)
+egymást kizárva kezeli. A **Sensors off** nem helyettesíti a **STOP** gombot.
 
 ## Mit kell menteni?
 

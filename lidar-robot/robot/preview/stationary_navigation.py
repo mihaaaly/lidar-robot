@@ -58,6 +58,9 @@ class StationaryNavigation:
         self._lock = threading.RLock()
         self._done = threading.Event()
         self._thread = None
+        self._reset_ticket()
+
+    def _reset_ticket(self):
         self._ticket = secrets.token_hex(16)
         self._state = self._goal = self._owner = self._context = None
         self._lease = self._deadline = 0.0
@@ -69,7 +72,7 @@ class StationaryNavigation:
     def close(self) -> None:
         with self._lock:
             self._done.set()
-            self._stop_locked()
+            self._stop_locked("shutdown")
         if self._thread is not None:
             self._thread.join()
 
@@ -124,7 +127,7 @@ class StationaryNavigation:
             if payload["ticket"] != self._ticket:
                 return 409, {"error": "navigation_conflict"}
             if payload["op"] == "stop":
-                self._stop_locked()
+                self._stop_locked("client STOP")
             elif payload["op"] == "start":
                 return self._start_locked(payload)
             else:
@@ -140,7 +143,7 @@ class StationaryNavigation:
                 or pose is None or not self._backend.ready()):
             return 409, {"error": "navigation_conflict"}
         x, y = payload["x"], payload["y"]
-        problem = grid.target_error(x, y)
+        problem = self._target_error(grid, pose, x, y)
         if problem:
             return 422, {"error": problem}
         # The readiness check can also yield to the executor; do not submit
@@ -149,36 +152,46 @@ class StationaryNavigation:
             return 409, {"error": "navigation_conflict"}
         now = self._clock()
         self._state, self._owner, self._context = "submitting", payload["owner"], context
-        self._lease, self._deadline = now + LEASE_SECONDS, now + RUN_SECONDS
+        yaw, duration = self._goal_parameters(pose)
+        self._lease, self._deadline = now + LEASE_SECONDS, now + duration
         try:
-            self._backend.submit(x, y, pose["yaw"]).add_done_callback(self._on_goal)
+            self._backend.submit(x, y, yaw).add_done_callback(self._on_goal)
         except Exception:
             self._log.exception("stationary goal submission failed")
-            self._state = "failed"
+            self._submission_unknown()
         return 200, {"state": self._state}
+
+    def _goal_parameters(self, pose):
+        return pose["yaw"], RUN_SECONDS
+
+    def _target_error(self, grid, pose, x, y):
+        return grid.target_error(x, y)
 
     def tick(self) -> None:
         with self._lock:
             if self._state not in ("submitting", "accepted"):
                 return
-            if self._clock() >= min(self._lease, self._deadline):
-                self._stop_locked()
+            now = self._clock()
+            if now >= min(self._lease, self._deadline):
+                self._stop_locked("navigation deadline" if now >= self._deadline else "browser heartbeat timeout")
                 return
+            self._observation_error = "localization unavailable"
             try:
                 context, _grid, pose = self._observe()
             except Exception:
                 self._log.exception("stationary localization check failed")
-                self._stop_locked()
+                self._stop_locked("localization check failed")
                 return
             if pose is None or context != self._context:
-                self._stop_locked()
+                self._stop_locked("map changed" if context != self._context else self._observation_error)
 
-    def _stop_locked(self) -> None:
+    def _stop_locked(self, reason: str) -> None:
         if self._state is None:
             # A Stop that arrives before a delayed Start still invalidates it.
             self._state = "stopped"
         elif self._state in ("submitting", "accepted"):
             self._state = "canceling"
+            self._log.info("Navigation stop: %s", reason)
             self._cancel_goal()
 
     def _cancel_goal(self) -> None:
@@ -189,6 +202,9 @@ class StationaryNavigation:
                 # No terminal result: never report cancellation as confirmed.
                 self._log.exception("stationary cancellation request failed")
 
+    def _submission_unknown(self):
+        self._state = "failed"
+
     def _on_goal(self, future) -> None:
         with self._lock:
             try:
@@ -198,7 +214,7 @@ class StationaryNavigation:
                     return
             except Exception:
                 self._log.exception("stationary goal acceptance could not be confirmed")
-                self._state = "failed"
+                self._submission_unknown()
                 return
             self.tick()  # A late acceptance must not undo Stop or a watchdog timeout.
             self._goal = handle
@@ -210,7 +226,7 @@ class StationaryNavigation:
                 handle.get_result_async().add_done_callback(self._on_result)
             except Exception:
                 self._log.exception("stationary result request failed")
-                self._stop_locked()
+                self._stop_locked("result request failed")
 
     def _on_result(self, future) -> None:
         with self._lock:
@@ -218,7 +234,7 @@ class StationaryNavigation:
                 self._state = self._backend.result_state(future.result())
             except Exception:
                 self._log.exception("stationary result could not be confirmed")
-                self._stop_locked()
+                self._stop_locked("unconfirmed result")
 
 
 class StationaryRos:

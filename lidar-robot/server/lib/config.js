@@ -237,6 +237,7 @@ function loadConfig(env) {
         webRoot: webRoot,
         publicOrigin: publicOrigin,
         manualControlSocket: manualControlSocket,
+        sharedDrive: envValue(source, "WORKSPACE_SHARED_DRIVE", "") === "1",
         mapsUpstreamOrigin: mapsUpstreamOrigin || "",
         workspacePreviewOrigin: workspacePreviewOrigin || "",
         trustProxy: trustProxy === 1,

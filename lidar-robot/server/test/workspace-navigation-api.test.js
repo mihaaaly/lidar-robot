@@ -298,6 +298,15 @@ test("navigation fails closed on a node that also configures the manual adapter"
     assert.equal(workspace.fixture.requests.length, 0, "the preview service was never contacted");
 });
 
+test("shared workspace permits confirmed motion but not a bench start", async function (t) {
+    const workspace = await startWorkspace(t, () => ({ json: { state: "accepted" } }),
+        { MANUAL_CONTROL_SOCKET: "/tmp/lidar-navigation-guard.sock", WORKSPACE_SHARED_DRIVE: "1" });
+    const post = body => request(workspace.ctx.base, NAVIGATION_PATH, { headers: workspace.headers, body });
+    assertFixedError(await post(startBody()), NAVIGATION_DISABLED);
+    assert.equal((await post(startBody({ drive: true }))).status, 200);
+    assert.equal(workspace.fixture.requests.length, 1);
+});
+
 /* ---------------------------------------------------- session gate -- */
 
 test("navigation requires a session before the robot is contacted", async function (t) {

@@ -1,4 +1,4 @@
-# Sensor Workspace – élő adatok, térképezés és útvonaltervezés
+# Sensor Workspace — térképezés, tervezés és felügyelt célkövetés
 
 A demó a beépített mintaradar. A **Live Mode** kizárólag a bejelentkezett Node
 webszerveren keresztül éri el a robot adatait. Ha nincs konfigurálva az előnézet,
@@ -22,21 +22,66 @@ demóadatra, és nem kapcsolódik a rosbridge-hez.
    a minta nem illik a térképre, nem indul el a mentett térképes tervezés.
    Ilyenkor válts élő térképre vagy próbáld jellegzetesebb helyről.
    Jelölj ki egy ismert szabad cellát, majd nyomd meg a **Calculate route** gombot.
-   Ha a Nav2 talál utat, szaggatott vonal látszik. A robot nem követi az utat.
+   Ha a Nav2 talál utat, szaggatott vonal látszik. A számítás önmagában nem indít mozgást.
 4. A **Sensors off** leállítja az előnézeti ROS-folyamatokat. A mód az egész
    robotra vonatkozik, ezért a váltás más megnyitott böngészőket is érint. A lap
    bezárása vagy a demóra váltás nem állítja le a közösen használt szenzorokat.
    Az útvonal csak a kérő lapon látszik, módváltáskor törlődik.
 
-Az alapértelmezett előnézet nem indít motorvezérlőt vagy útvonalkövetőt. A Nav2
-csak `ComputePathToPose` actiont kap. A Live Map és a Radar ugyanazt az aktuális
-LiDAR-adatot használja. A mentett térkép csak a tervezési mód indításakor
-töltődik be. A külön állópróba rögzített térképet használ, nem élő SLAM-ot.
+A teljes bemutató ellenőrzési pontjait a [demó menete](project/ROADMAP.md) foglalja össze.
 
-A Workspace kézi panelje ettől külön működik: a [kézi vezérlés](workspace-manual-control.md)
-csak konfigurált és elérhető adapterrel aktív. A **Sensors off** az előnézetet
-állítja le, nem a hajtást; a kézi **STOP** a hajtásra vonatkozik. A teljes bemutató
-ellenőrzési pontjait a [demó menete](project/ROADMAP.md) foglalja össze.
+### Felügyelt célkövetés mentett térképen
+
+Az integrált szolgáltatás induláskor nem mozgatja a robotot. Az élő SLAM csak
+előnézetet ad. A térképválasztón válaszd ki a helyszínhez tartozó mentett térképet
+(az új mentések is használhatók, újraindítás nélkül). **Live Mode → Route planning
+→ Live Map**. Várd meg a helymeghatározást, ellenőrizd a robot valódi helyét és
+irányát. Válassz legalább 20 cm-re lévő szabad pontot bármelyik irányban, majd **Calculate
+route**. Csak akadálymentes úton, elérhető fizikai áramtalanítással jelöld be a
+**PHYSICAL MOTION** megerősítését és nyomd meg a **Drive to selected point** gombot.
+
+Maradj a robot mellett, a lap legyen fókuszban. Megszakítás: **STOP ROBOT**.
+A [kézi vezérlés](workspace-manual-control.md) és a célkövetés kölcsönösen kizárja
+egymást. Aktív cél közben nem lehet módot vagy térképet váltani. Az életjel
+lejárata 1,5 s. A mentett térképen a cél a pozíció, nem a végső tájolás.
+A Nav2 a korábbi 20° helyett kb. 60°-os irányeltérésig ívben is követheti
+az útvonalat. A szög a robot és az útvonalon előre kiválasztott pont iránya
+közötti eltérés, nem feltétlenül a végcél szöge. Nagyobb eltérésnél először
+helyben fordul, nem tolat. A célban bármely irány elfogadható, a pozíciótűrés
+változatlan (a Pi-n 18 cm). Az ívhez is hagyj szabad helyet a robot körül.
+Az integrált hajtás előremeneti ívben a két hajtott kerék középvonala között
+mért kb. 13 cm-es nyomtávval számol. A két kerék kért sebessége a középsebesség
+mínusz/plusz a szögsebesség és 0,065 m szorzata. A helyben fordulás és a kézi
+vezérlés korábbi motorbeállításai nem változtak. A tényleges keréksebességet
+a rendszer nem méri, ezért az ívet a fizikai roboton is ellenőrizni kell.
+
+A parancs felső határa előremenetben 0,20 m/s, ívmenetben 0,35 rad/s, helyben forduláskor
+0,50 rad/s. A Nav2 kisebb parancsait nem erősítjük fel. A 10 Hz-es szabályozó
+5 rad/s² szöggyorsulási korláttal álló helyzetből is kérheti a kézi fordulás
+parancsértékét. Ezek nem mért sebességek. A motorvezérlő mozgáskezdetkor és
+mozgás közben másodpercenként naplózza a kért sebességet és a két normalizált
+kerékparancsot. A Workspace a megszakítás kezdeményezésekor naplózza az okot.
+**Megakadás elleni védelem:** folyamatos hajtáskor az odometriában legalább
+2 cm előrehaladásnak vagy helyben forduláskor a kért irányban 0,05 radián
+(kb. 3°) elfordulásnak kell látszania egy másodpercen belül. Ennek hiányában
+a következő ellenőrzéskor a rendszer nullázza a hajtásparancsot és megszakítja
+a célt, automatikus újrapróbálkozás nélkül. Érvénytelen odometriai pózzal
+nem ad ki mozgásparancsot. Ez becslés, nem kerékfordulat- vagy árammérés.
+A kézi vezérlésre ez a védelem nem vonatkozik. A Workspace naplójában
+a `no turn progress` és a `no forward progress` jelzi a megakadást.
+A `Near LiDAR returns` a 25 cm-en belüli mérések számát és a legközelebbi
+távolságot mutatja legfeljebb másodpercenként. Az akadályérzékelés változatlan.
+
+Az időkorlát az előnézeti út hossza alapján
+30 másodperc plusz méterenként 20 másodperc, legfeljebb 5 perc. A nulla parancs
+nem garantál azonnali fizikai megállást. A **Sensors off** nem helyettesíti a STOP-ot.
+
+A Nav2 végállapota után ugyanazon a térképen válassz új célt, számíts útvonalat,
+és külön erősítsd meg az indulást. Minden útvonal egyszer használható. Másik lapon
+számított új útvonal vagy kézi vezérlés után újra kell tervezni. Ha a Nav2
+nem igazolta vissza az indítást és az állapot bizonytalan, a rendszer nem enged
+új mozgást. Ellenőrizd a robotot, majd álló helyzetben töltsd újra a térképet
+a **Route planning** gombbal. A fizikai többirányú célba érés még nincs igazolva.
 
 ### Élő térkép mentése
 
@@ -74,6 +119,49 @@ A motortáp maradjon fizikailag lekapcsolva. A Pi-próba előfeltételei:
    vagy legkésőbb 30 másodperc után a robotoldal megszakítást kezdeményez.
    A profil folyamatonként egy próbát enged, automatikus újrapróbálkozás nélkül.
 
+## Kísérleti felügyelt célkövetés
+
+A normál előnézet és az állópróba továbbra sem hajt. A külön profilhoz
+`python3 -m preview --supervised-drive --ros-domain-id 78 --loopback-udp --serial "$SERIAL" --map-yaml "$MAP"`
+indul a `robot/` könyvtárban a Pi ROS-környezetében. Csak a megadott, helyszínhez
+illeszkedő térképet használja. A LiDAR-illesztés adja az AMCL kezdeti pózát.
+A hagyományos előnézet, kézi szolgáltatás és motorvezérlő nem futhat mellette.
+Az elkülönített motorfolyamat ugyanazt a helyi Fast DDS-profilt és 78-as domaint
+használja, `src/motor_controller.py --ros-args -r /cmd_vel:=/supervised_drive`
+átirányítással. Először fizikailag lekapcsolt motortáppal ellenőrizd.
+
+**Live Mode → Route planning → Live Map → szabad pont → Calculate route**.
+Ellenőrizd a robot valódi helyét, irányát és a szabad útvonalat. Csak a **PHYSICAL
+MOTION** panel külön megerősítése és a **Drive to selected point** gomb küld
+`drive: true` indítást. Régi kliens indítását a robot elutasítja. Egy folyamat egy
+célt enged, automatikus folytatás nélkül. A megszakítás gombja **STOP ROBOT**.
+
+A `/supervised_input` előremeneti és fordulási parancsai csak elfogadott cél
+alatt jutnak tovább (legfeljebb 0,10 m/s és 0,35 rad/s parancsérték, nem mért
+sebesség). Életjel nélkül 1,5 s után, illetve legfeljebb 30 s után megszakít.
+A külön `--start-probe` kapcsoló nem útvonalkövetés: egy közel egyenes
+előremeneti kérésre a kézi vezérlés 0,20-as parancsát adja, az első nem nulla
+kéréstől számított 0,5 s után a következő ellenőrzéskor (névleg 0,1 s-on belül)
+nulláz és megszakítja a célt. Fordulás helyett megszakít. A másik, ezzel nem kombinálható `--short-goal` profil csak
+20–50 cm-re, előre ±20°-ban enged célt, megtartja a Nav2 kormányzását,
+0,20 m/s parancsértékre korlátoz, a megközelítési lassítást 20 cm-re állítja,
+és a mozgásparancs kezdetétől 2,9 s után a következő ellenőrzéskor leállít.
+Ezek nem valós idejű garanciák. A kimenet nullázása nem garantál fizikai megállást: a hajtás nyílt hurkú,
+a tényleges megállási út nincs mérve. A fizikai áramtalanítás legyen elérhető.
+A Pi-n lekapcsolt motortáppal, adatgyűjtővel igazoltuk a 45 cm-re megadott cél
+nem nulla sebességjeleit, majd életjelvesztés után a nullát és a `canceled`
+állapotot.
+
+**Sikeres fizikai próba (2026-12-12):** a fenti indításhoz a `--short-goal`
+kapcsolót adtuk, a weben mentett `map-8hr5akom` térképpel. A kezelő a
+Workspace-ben kijelölt egy közeli pontot, útvonalat számolt, majd külön
+indította a robotot. A hajtás 2,60 s után nulla parancsot kapott, a Nav2
+`Goal succeeded` eredményt adott, és a kezelő igazolta a megérkezést.
+A lézeres odometria kb. 35 cm elmozdulást jelzett, nem célpontosságot.
+Ez egyetlen felügyelt, közel egyenes próba; a normál szolgáltatás nem váltott
+át erre a profilra. Új célhoz lekapcsolt motortáp mellett indítsd újra a
+külön navigációs folyamatot és ellenőrizd újra a lokalizációt.
+
 ## Helyi próba hardver nélkül
 
 ```bash
@@ -82,7 +170,9 @@ npm test
 # Meglévő Playwright Core és Chromium telepítéssel, npm dependency nélkül:
 PLAYWRIGHT_CORE=/abszolut/ut/playwright-core node --test \
   test/workspace-preview-browser.cjs test/workspace-navigation-browser.cjs
+TEST_DRIVE=1 PLAYWRIGHT_CORE=/abszolut/ut/playwright-core node test/workspace-navigation-browser.cjs
 cd ../robot
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s preview/tests -t .
 ```
 

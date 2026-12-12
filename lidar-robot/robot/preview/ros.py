@@ -129,6 +129,10 @@ class Ros:
     def publisher_counts(self, topics: list[str]) -> dict[str, int]:
         return {topic: self._node.count_publishers(topic) for topic in topics}
 
+    @property
+    def node(self):
+        return self._node
+
     def enable_stationary_backend(self):
         from .stationary_navigation import StationaryRos
 

@@ -447,8 +447,7 @@ function createApp(config, options) {
                the JSON body, so a parameter is a client error instead of
                something to forward upstream. */
             queryRejected: true,
-            /* Nav2 is only for the isolated bench flow. A node that also owns
-               the manual adapter must never expose a second motion path. */
+            /* Only the integrated Workspace arbitrates both motion sources. */
             isolatedFromManual: true,
             rejected: "The robot rejected the navigation command.",
             invalid: "The navigation request is not valid."
@@ -500,7 +499,7 @@ function createApp(config, options) {
                 return;
             }
 
-            if (action.isolatedFromManual && config.manualControlSocket) {
+            if (action.isolatedFromManual && config.manualControlSocket && !config.sharedDrive) {
                 fail(res, ctx, 409, "navigation_disabled", { message: NAVIGATION_DISABLED_MESSAGE });
                 return;
             }
@@ -512,6 +511,11 @@ function createApp(config, options) {
             }
 
             const target = action.parse(body.value);
+            if (action.isolatedFromManual && config.manualControlSocket &&
+                target?.op === "start" && target.drive !== true) {
+                fail(res, ctx, 409, "navigation_disabled", { message: NAVIGATION_DISABLED_MESSAGE });
+                return;
+            }
 
             if (!target) {
                 fail(res, ctx, 400, "bad_request");

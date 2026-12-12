@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import signal
 import time
 import unittest
@@ -30,6 +31,43 @@ class TableTests(unittest.TestCase):
         config = replace(self.config, live_planning=True, map_yaml=None)
         roles = [cmd.role for cmd in modes.commands("planning", config, self.lookup)]
         self.assertEqual(roles, [cmd.role for cmd in self.build("mapping")] + ["planner_server"])
+
+    def test_catalog_profile_only_adds_motion_nodes_to_saved_planning(self):
+        from dataclasses import replace
+        config = replace(self.config, live_planning=True, supervised_drive=True, manual_socket='/tmp/unused.sock')
+        for mode in ("mapping", "planning"):
+            live = modes.commands(mode, replace(config, map_yaml=None), self.lookup)
+            self.assertFalse({"controller_server", "bt_navigator"} & {cmd.role for cmd in live})
+        saved = {cmd.role: cmd.argv for cmd in modes.commands("planning", config, self.lookup)}
+        self.assertIn("bt_navigator", saved)
+        self.assertIn("/cmd_vel:=/supervised_input", saved["controller_server"])
+        self.assertIn("FollowPath.approach_velocity_scaling_dist:=0.20", saved["controller_server"])
+        for param in ("controller_frequency:=10.0", "FollowPath.desired_linear_vel:=0.20",
+                      "FollowPath.rotate_to_heading_angular_vel:=0.50", "FollowPath.max_angular_accel:=5.0",
+                      "FollowPath.use_collision_detection:=true", "FollowPath.use_rotate_to_heading:=true", "FollowPath.allow_reversing:=false",
+                      "workspace_progress.plugin:=nav2_controller::PoseProgressChecker"):
+            self.assertIn(param, saved["controller_server"])
+
+    def test_position_only_and_wider_arc_are_catalog_only(self):
+        from dataclasses import replace
+        config = replace(self.config, supervised_drive=True)
+
+        def controller(profile):
+            argv = next(cmd.argv for cmd in modes.commands("planning", profile, self.lookup)
+                        if cmd.role == "controller_server")
+            return dict(arg.split(":=", 1) for arg in argv if ":=" in arg)
+
+        turn = "FollowPath.rotate_to_heading_min_angle"
+        yaw = "general_goal_checker.yaw_goal_tolerance"
+        saved = controller(replace(config, live_planning=True, manual_socket="/tmp/unused.sock"))
+        self.assertAlmostEqual(math.degrees(float(saved[turn])), 60)
+        self.assertGreaterEqual(float(saved[yaw]), math.pi)
+        self.assertNotIn("general_goal_checker.xy_goal_tolerance", saved)
+        for profile in (config, replace(config, short_goal=True),
+                        replace(self.config, stationary_navigation=True)):
+            params = controller(profile)
+            self.assertNotIn(turn, params)
+            self.assertNotIn(yaw, params)
 
     def test_modes_are_finite(self):
         self.assertEqual(modes.MODES, ("idle", "mapping", "planning"))

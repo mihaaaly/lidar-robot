@@ -16,7 +16,9 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { registerBody, setup } = require("./helpers");
 
-const TICKET = "0123456789abcdef0123456789abcdef";
+const drive = process.env.TEST_DRIVE === "1";
+const mapId = "catalog-" + require("node:crypto").createHash("sha256").update("New map").digest("hex");
+let TICKET = "0123456789abcdef0123456789abcdef";
 const NAVIGATION_PATH = "/api/workspace/navigation";
 const POSE = { x: 0.3, y: -0.2, yaw: 0.05 };
 const orientation = { x: 0, y: 0, z: 0, w: 1 };
@@ -60,6 +62,10 @@ function mockRobot() {
         const url = new URL(req.url, "http://127.0.0.1");
         const answer = (data, status = 200) =>
             res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(data));
+        if (url.pathname === "/api/maps") {
+            return answer([{ map_name: "New map", map_file: "/maps/new.yaml", is_active: 0,
+                home_x: null, home_y: null, home_theta: null }]);
+        }
         if (req.headers.origin || Object.keys(req.headers).some(name => name.startsWith("sec-fetch-"))) {
             return answer({}, 403); // the internal preview service refuses browsers outright
         }
@@ -68,6 +74,7 @@ function mockRobot() {
             for await (const chunk of req) { raw += chunk; }
             const body = JSON.parse(raw);
             if (url.pathname === "/mode") {
+                if (drive && body.mode === "planning" && body.mapId !== mapId) { return answer({}, 422); }
                 mode = body.mode;
                 epoch = (++epochCount).toString(16).padStart(16, "0");
                 revision = 0;
@@ -79,7 +86,11 @@ function mockRobot() {
             if (url.pathname === "/plan") {
                 plans.push(body);
                 if (planGate) { await planGate; }
-                return answer({ path: { header: { frame_id: "map" }, poses: [poseStamped, {
+                if (drive && plans.length > 1) {
+                    TICKET = plans.length.toString(16).padStart(32, "0");
+                    navState = "ready";
+                }
+                return answer({ path: { ...(drive ? { ticket: TICKET } : {}), header: { frame_id: "map" }, poses: [poseStamped, {
                     position: { x: body.x, y: body.y, z: 0 }, orientation
                 }].map(item => ({ header: { frame_id: "map" }, pose: item })) } });
             }
@@ -126,7 +137,9 @@ function mockRobot() {
             configured: true, epoch, revision, mode,
             state: mode === "idle" ? "idle" : "ready",
             messages,
-            navigation: {
+            ...(drive && mode === "planning" ? { planningMapId: mapId } : {}),
+            navigation: drive && mode !== "planning" ? undefined : {
+                ...(drive ? { drive: true } : {}),
                 state: navState,
                 ticket: TICKET,
                 mapRevision,
@@ -161,7 +174,9 @@ async function main() {
     let app, browser;
     try {
         await new Promise(resolve => robot.server.listen(0, "127.0.0.1", resolve));
-        app = await setup({ WORKSPACE_PREVIEW_ORIGIN: "http://127.0.0.1:" + robot.server.address().port });
+        const origin = "http://127.0.0.1:" + robot.server.address().port;
+        app = await setup({ WORKSPACE_PREVIEW_ORIGIN: origin, MAPS_UPSTREAM_ORIGIN: origin,
+            ...(drive ? { MANUAL_CONTROL_SOCKET: "/tmp/unused-workspace.sock", WORKSPACE_SHARED_DRIVE: "1" } : {}) });
         browser = await chromium.launch();
         const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
         await context.route("https://fonts.googleapis.com/**", route => route.abort());
@@ -185,7 +200,14 @@ async function main() {
         });
         assert.equal(registration.status(), 201);
 
-        await page.goto(app.base + "/workspace.html");
+        if (drive) {
+            await page.goto(app.base + "/");
+            await page.getByRole("option", { name: /New map/ }).click();
+            await page.click("#open-workspace");
+            await page.waitForURL("**/workspace.html");
+        } else {
+            await page.goto(app.base + "/workspace.html");
+        }
         const panel = page.locator("#stationary-nav-panel");
         const start = page.locator("#stationary-nav-start");
         const confirm = page.locator("#stationary-nav-confirm");
@@ -207,7 +229,7 @@ async function main() {
         assert.equal(await stop.isDisabled(), true);
 
         // The stationary profile owns the pose: it is displayed as-is.
-        assert.match(await page.locator("#robot-pose").textContent(), /X 0\.30 m · Y -0\.20 m .*stationary profile/);
+        assert.match(await page.locator("#robot-pose").textContent(), drive ? /supervised drive/ : /X 0\.30 m · Y -0\.20 m .*stationary profile/);
         assert.match(await page.locator("#stationary-nav-pose").textContent(), /X 0\.30/);
 
         // No authoritative pose means no start (and no substitute pose).
@@ -224,11 +246,13 @@ async function main() {
         async function selectAndPlan() {
             /* Wait for a localized, drawn map first: the click below must not
                race the telemetry that follows a reconnection. */
-            await page.waitForFunction(() => /stationary profile/.test(document.getElementById("robot-pose").textContent) &&
+            await page.waitForFunction(() => /stationary profile|supervised drive/.test(document.getElementById("robot-pose").textContent) &&
                 document.getElementById("live-map-message").hidden &&
                 /m\/cell/.test(document.getElementById("view-origin").textContent));
             const box = await page.locator("#live-map-canvas").boundingBox();
-            await page.locator("#live-map-canvas").click({ position: { x: box.width * 0.62, y: box.height * 0.51 } });
+            // Drive to a point behind the reported pose, outside the old cone.
+            const fraction = drive ? 0.39 : 0.62;
+            await page.locator("#live-map-canvas").click({ position: { x: box.width * fraction, y: box.height * (drive ? 0.54 : 0.51) } });
             await page.waitForFunction(() => !document.getElementById("send-goal").disabled);
             await page.click("#send-goal");
             await page.waitForFunction(() => /robot has not moved/.test(document.getElementById("nav-note").textContent));
@@ -250,7 +274,7 @@ async function main() {
         await selectAndPlan();
         assert.equal(robot.plans.length, 1);
         assert.equal(await start.isDisabled(), true, "the operator confirmation is a separate gate");
-        assert.equal(await confirm.isDisabled(), false);
+        assert.equal(await confirm.isDisabled(), false, JSON.stringify([robot.plans, await actionNote.textContent()]));
         await confirm.check();
         assert.equal(await start.isDisabled(), false);
 
@@ -261,7 +285,12 @@ async function main() {
         await page.waitForFunction(() => /Accepted/.test(document.getElementById("stationary-nav-state").textContent));
 
         const startBody = bodies.find(body => body.op === "start");
-        assert.deepEqual(Object.keys(startBody).sort(), ["epoch", "mapRevision", "op", "owner", "ticket", "x", "y"]);
+        if (drive) {
+            assert.equal(startBody.drive, true);
+            assert.ok(startBody.x < POSE.x - 0.5);
+            assert.equal(await start.textContent(), "Drive to selected point");
+        }
+        assert.deepEqual(Object.keys(startBody).sort(), [...(drive ? ["drive"] : []), "epoch", "mapRevision", "op", "owner", "ticket", "x", "y"]);
         assert.match(startBody.owner, /^[0-9a-f]{32}$/);
         assert.equal(startBody.ticket, TICKET, "the robot-issued ticket is used unchanged");
         assert.equal(startBody.epoch, robot.epoch());
@@ -312,7 +341,13 @@ async function main() {
         robot.setState("succeeded");
         await noteMatches(/does not prove the robot moved/);
         assert.equal(await start.isDisabled(), true);
-        robot.setState("ready");
+        if (drive) {
+            await selectAndPlan();
+            assert.notEqual(TICKET, startBody.ticket);
+            assert.equal(await confirm.isChecked(), false);
+        } else {
+            robot.setState("ready");
+        }
 
         // Stop must be available before the start is answered, and the late
         // start reply must not resurrect the action or the keepalive.
@@ -414,7 +449,7 @@ async function main() {
         assert.deepEqual(sockets, [], "no rosbridge or other WebSocket from the page");
         assert.deepEqual(errors, []);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-        process.stdout.write("Stationary navigation browser PASS: gated start, exact bodies, keepalive, stop before/after start, map, telemetry and focus invalidation.\n");
+        process.stdout.write((drive ? "Saved map drive" : "Stationary navigation") + " browser PASS: gated start, exact bodies, keepalive, stop before/after start, map, telemetry and focus invalidation.\n");
     } finally {
         robot.releasePlan();
         if (browser) { await browser.close(); }

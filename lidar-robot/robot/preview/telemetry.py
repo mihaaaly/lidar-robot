@@ -200,12 +200,13 @@ class Telemetry:
             return None
         return {"transforms": [self._static[key] for key in sorted(self._static)]}
 
-    def get(self, topic: str) -> Any:
+    def get(self, topic: str, *, max_age=None) -> Any:
         """Current sample of ``topic`` if it is still fresh, else ``None``."""
 
         with self._lock:
             entry = self._latest.get(topic)
-            if entry is None or not self._fresh(topic, entry[1], self._clock()):
+            if (entry is None or not self._fresh(topic, entry[1], self._clock())
+                    or (max_age is not None and not 0 <= self._clock() - entry[1] <= max_age)):
                 return None
             return self._sample(topic, entry, self._clock())
 

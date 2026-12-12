@@ -31,15 +31,15 @@ megszünteti. A szoftveres STOP nem helyettesíti a motor tápjának fizikai lek
   belül az irány nem váltható. A `release` csak a saját foglalást, a `stop` az
   aktuális foglalást és a korábbi generációval indított foglalási kérelmeket is érvényteleníti.
 - Az illesztő a meglévő `/motor_controller` felé küld `geometry_msgs/msg/Twist`
-  üzenetet a `/cmd_vel` topikra. Az irányok a régi kézi tesztoldal értékeit használják:
+  üzenetet az integrált profilban a célkövetéssel közös `/supervised_drive` topikra. Az irányok a régi kézi tesztoldal értékeit használják:
   előre/hátra ±0,2 m/s, balra/jobbra ±0,5 rad/s, a többi komponens nulla. Nem indulhat
-  kézi vezérlés, ha nincs meg a motorvezérlő feliratkozása vagy más `/cmd_vel`
+  kézi vezérlés, ha nincs meg a motorvezérlő feliratkozása vagy más `/supervised_drive`
   publikálót lát az illesztő.
 - A böngésző nyomva tartás közben kb. 150 ms-onként küld életjelet. **Ha a leállító
   kérés nem ér célba**, az illesztő az utolsó elfogadott életjel után 500 ms-nál
   lejártnak tekinti a foglalást, és a következő watchdog-ellenőrzéskor (névleg 20 ms-os
   ciklus) nullát publikál. Lejárt foglalást késve érkező életjel sem indít újra. Ha maga az
-  illesztő vagy a ROS-kapcsolat áll le, a Pi-n ellenőrzött motorvezérlő külön, 2 s-os
+  illesztő vagy a ROS-kapcsolat áll le, a közös kimenetre átirányított motorvezérlő külön, 0,3 s-os
   parancsszünet-watchdogja a tartalék. A tényleges mechanikai megállási időt még mérni kell.
 
 ## Ellenőrzés helyben, motor nélkül

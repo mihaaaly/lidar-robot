@@ -1,17 +1,14 @@
 /* ------------------------------------------------------------------
-   LiDAR Autonomous Robot · stationary Nav2 action verification
+   LiDAR Autonomous Robot · supervised drive or stationary Nav2 test
 
-   Phase 1 only: the operator confirms that the physical motor power is
-   disconnected and the page asks the robot's own ticket worker to run
-   one Nav2 action. Nothing here can drive the base: every request goes
-   through POST /api/workspace/navigation with the ticket the robot
-   issued, and the browser only ever reads the action state back.
+   The robot issues the ticket and selects the profile. A physical start
+   requires separate confirmation and drive:true in the authenticated POST.
 
    Rules encoded below:
      - start needs the `ready` state, an authoritative pose, a calculated
        route for the *current* destination on the *current* map revision
        and epoch, a known free cell, a focused/visible page, and a fresh
-       operator confirmation of the disconnected motor power supply;
+       operator confirmation for the reported profile;
      - a start is never sent automatically and never retried, and a start
        reply that arrives after a Stop is ignored;
      - while this page owns a run it sends one keepalive at a time, about
@@ -70,7 +67,7 @@
             }
             pose = { x: pose.x, y: pose.y, yaw: pose.yaw };
         }
-        return { state: value.state, ticket: value.ticket, mapRevision: value.mapRevision, pose: pose };
+        return { ...(value.drive === true ? { drive: true } : {}), state: value.state, ticket: value.ticket, mapRevision: value.mapRevision, pose: pose };
     }
 
     /* 32 lowercase hex characters from the platform CSPRNG, or null when the
@@ -100,16 +97,16 @@
             return { visible: true, startable: false, reason: "Waiting for live telemetry from the robot." };
         }
         if (!context.focused) {
-            return { visible: true, startable: false, reason: "Keep this page visible and focused to start a stationary test." };
+            return { visible: true, startable: false, reason: "Keep this page visible and focused to start navigation." };
         }
         if (context.stackState !== "ready" || context.mode !== "planning") {
-            return { visible: true, startable: false, reason: "The stationary test needs the ready Route planning mode." };
+            return { visible: true, startable: false, reason: "Navigation needs the ready Route planning mode." };
         }
         if (typeof context.epoch !== "string" || !context.epoch) {
             return { visible: true, startable: false, reason: "Waiting for the robot telemetry session." };
         }
         if (nav.state !== "ready") {
-            return { visible: true, startable: false, reason: "The robot is not ready for a new stationary action." };
+            return { visible: true, startable: false, reason: "The robot is not ready for a new navigation action." };
         }
         if (!isId(nav.ticket)) {
             return { visible: true, startable: false, reason: "The robot has not issued a navigation ticket." };
@@ -133,7 +130,16 @@
         if (context.planEpoch !== context.epoch || context.planMapRevision !== context.mapRevision) {
             return { visible: true, startable: false, reason: "The map or the robot session changed. Recalculate the route." };
         }
-        return { visible: true, startable: true, reason: "Route calculated on the current map. Confirm the disconnected motor power to start." };
+        if (nav.drive && context.catalogDrive) {
+            var dx = context.target.x - nav.pose.x, dy = context.target.y - nav.pose.y;
+            if (context.planTicket !== nav.ticket) {
+                return { visible: true, startable: false, reason: "The route ticket changed. Calculate the route again." };
+            }
+            if (Math.hypot(dx, dy) < 0.20) {
+                return { visible: true, startable: false, reason: "Choose a destination at least 20 cm away." };
+            }
+        }
+        return { visible: true, startable: true, reason: nav.drive ? "Check the path and confirm physical motion." : "Route calculated on the current map. Confirm the disconnected motor power to start." };
     }
 
     /* Why the keepalive must not run; null means "keep going". Pure, so the
@@ -187,7 +193,7 @@
             case "canceling":
                 return "Stop requested. Waiting for the action to finish cancelling — not canceled yet.";
             case "canceled":
-                return "The action was canceled. The test did not complete.";
+                return "The action was canceled. Navigation did not complete.";
             case "succeeded":
                 return "The action reported success. That does not prove the robot moved; check the robot.";
             case "failed":
@@ -195,7 +201,7 @@
             case "stopped":
                 return "The action was stopped.";
             default:
-                return "The robot reports no stationary navigation profile. Start stays disabled.";
+                return "Navigation is unavailable. Start stays disabled.";
         }
     }
 
@@ -297,6 +303,7 @@
         function sendFallbackStop(ticket) {
             if (!isId(ticket)) { return; }
             request({ op: "stop", ticket: ticket }).then(function (state) {
+                if (ticket !== ticketForStop()) { return; }
                 acceptState(state);
                 render();
             }).catch(function () {
@@ -361,7 +368,7 @@
             }
             var ownerId = owner();
             if (!ownerId) {
-                note = "This browser cannot generate a secure owner id, so no test can be started.";
+                note = "This browser cannot generate a secure owner id, so navigation cannot start.";
                 render();
                 return;
             }
@@ -385,6 +392,7 @@
             try {
                 state = await request({
                     op: "start",
+                    ...(nav.drive ? { drive: true } : {}),
                     ticket: watch.ticket,
                     owner: watch.owner,
                     epoch: watch.epoch,
@@ -398,7 +406,7 @@
                 var status = error && error.status;
                 if (status === 401) {
                     run = null;
-                    note = "The session expired. Sign in again before the next test.";
+                    note = "The session expired. Sign in again before starting again.";
                 } else if (status === 409) {
                     run = null;
                     note = "The robot refused the start; another request may already own the action.";
@@ -433,7 +441,7 @@
             if (watch) { watch.ended = true; }
             /* Invalidate any start reply still on the wire and stop the
                keepalive now: a stop must never wait behind another request. */
-            token += 1;
+            var mine = ++token;
             cancelBeat();
             busy = "stop";
             canceling = true;
@@ -442,7 +450,9 @@
             var state;
             try {
                 state = await request({ op: "stop", ticket: ticket });
+                if (mine !== token) { return; }
             } catch (error) {
+                if (mine !== token) { return; }
                 busy = null;
                 note = error && error.status === 401 ?
                     "The session expired. Sign in again; check the robot." :
@@ -492,14 +502,45 @@
                 "No map revision yet.");
             var nav = context && context.navigation;
             text(dom["stationary-nav-pose"], nav && nav.pose ? formatPose(nav.pose) : "No authoritative pose.");
-            text(dom["stationary-nav-note"], note || (state === "ready" && !verdict.startable ?
-                verdict.reason : stateNote(state)));
+            var guidance = state === "ready" && !verdict.startable ? verdict.reason : stateNote(state);
+            if (nav && nav.drive && context.catalogDrive && ["succeeded", "canceled", "failed", "stopped"].includes(state)) {
+                guidance += " Select a destination and calculate a new route.";
+            }
+            text(dom["stationary-nav-note"], note || guidance);
         }
 
+        var panel = dom["stationary-nav-panel"];
+        var labels = [
+            ["#stationary-nav-title", "Drive to destination"],
+            [".drive-mode", "PHYSICAL MOTION"],
+            [".drive-warning span", "The robot will move. Check the map, pose and path. Stay beside the power cutoff."],
+            ["#stationary-nav-confirm-text", "The route is clear and I am supervising physical motion."],
+            ["#stationary-nav-start", "Drive to selected point"],
+            ["#stationary-nav-stop", "STOP ROBOT"]
+        ].map(function (item) {
+            var element = panel.querySelector(item[0]);
+            return [element, item[1], element.textContent];
+        });
+
         function update(next) {
+            var old = context && context.navigation;
+            var incoming = next && next.navigation;
+            if (incoming && (!old || old.drive !== incoming.drive || old.ticket !== incoming.ticket)) {
+                dom["stationary-nav-confirm"].checked = false;
+                note = "";
+                labels.forEach(function (item) { text(item[0], incoming.drive ? item[1] : item[2]); });
+            }
             context = next || null;
             var raw = context && context.navigation ? context.navigation.state : "unavailable";
             var verdict = evaluate(view());
+            if (incoming && incoming.drive && ((run && run.ticket !== incoming.ticket) ||
+                ((run || busy === "stop") &&
+                ["succeeded", "canceled", "failed", "stopped"].includes(raw)))) {
+                token += 1;
+                busy = null;
+                note = "";
+                finishRun();
+            }
             /* Any final telemetry state is feedback: end the local pending
                cancellation even in a tab that never owned this run. */
             if (canceling && FINISHED.indexOf(raw) !== -1) {

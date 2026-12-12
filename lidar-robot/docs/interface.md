@@ -44,9 +44,18 @@ Részletek és próba: [Workspace](workspace-live.md).
 
 A külön `GET` / `POST /api/workspace/manual-control` végpont érvényes sessiont
 igényel. A POST pontosan egyező Origin fejlécet és legfeljebb 256 bájtos JSON-t
-fogad. A Node a privát socketnek továbbít; kizárólag a robotillesztő publikál
-`/cmd_vel`-t az erre elkülönített `101`-es helyi domainen. A kézi `STOP` ezt a
-hajtási utat állítja meg; nem Nav2-célmegszakítás. Részletek: [Kézi vezérlés](workspace-manual-control.md).
+fogad. Az integrált Workspace a privát socketen fogadja a kézi parancsokat,
+és a 78-as domainen kizárólagos kiadóként kezeli a `/supervised_drive` kimenetet.
+A kézi `stop` kérés az aktív célt is megszakítja. Részletek: [Kézi vezérlés](workspace-manual-control.md).
+
+### Felügyelt célkövetés mentett térképen
+
+Az integrált profilban (`WORKSPACE_SHARED_DRIVE=1`) a telemetria `navigation`
+mezője az alábbi állópróbához képest `drive:true` jelzést is ad. A `/plan`
+válaszában a `path.ticket` az adott térképhez és célhoz tartozó egyszeri jegy.
+A `/api/workspace/navigation` indításhoz ezt és a `drive:true` megerősítést
+is küldeni kell. A `keepalive`, a `stop` és az állapotok alakja azonos az
+állópróbáéval. A kézi vezérlés lefoglalása érvényteleníti a korábbi útvonalat.
 
 ### Opcionális, motortáp nélküli Nav2-próba
 

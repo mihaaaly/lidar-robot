@@ -1,8 +1,8 @@
 [Unit]
 Description=LiDAR Robot - auth backend and web UI
 Documentation=file:///home/admin/lidar-robot/lidar-robot/server/README.md
-After=network-online.target lidar-manual-control.service
-Wants=network-online.target lidar-manual-control.service
+After=network-online.target
+Wants=network-online.target
 Conflicts=webui.service
 
 [Service]

@@ -6,7 +6,7 @@
 
 A Raspberry Pi 5 mobile robot with a browser-based **Sensor Workspace**. Use it to view live LiDAR scans, build and save a map, preview a route, or drive manually. The robot runs the web server and ROS 2 stack on board. The client only needs a browser.
 
-**Route planning does not move the robot.** The Workspace can show a Nav2 path, but it does not follow that path or drive home automatically. Only Manual Control can move the robot from the Workspace.
+**Route planning does not move the robot.** On a localized saved map, a separate confirmation and start command enable [supervised navigation](lidar-robot/docs/workspace-live.md#felügyelt-célkövetés-mentett-térképen). Live SLAM remains preview-only. There is no automatic return home.
 
 [Try it locally](#try-it-locally) · [Deploy on the Pi](#deploy-on-the-pi) · [Verified features](lidar-robot/docs/project/STATUS.md) · [Demo checklist](lidar-robot/docs/project/ROADMAP.md)
 
@@ -22,9 +22,10 @@ A Raspberry Pi 5 mobile robot with a browser-based **Sensor Workspace**. Use it 
 | Live telemetry | View LiDAR scans, pose, odometry and IMU data. If the preview service is unavailable, Live Mode reports that it is offline rather than showing sample data. |
 | Mapping | Build a SLAM map and save a snapshot to the catalog. Saving does not switch the planning map. |
 | Route planning | Preview a path on the live SLAM map or localize on a saved map and plan there. |
+| Supervised navigation | Confirm each saved-map goal separately. Tight turns can stall; check the robot before replanning. |
 | Manual control | Hold a direction to drive. A separate robot-side watchdog handles lost commands. |
 
-**Demo goal:** Repeat the full workflow on the Pi after a restart. Driving to a selected goal is a separate experiment, not a requirement for this demo.
+**Demo goal:** Repeat the full workflow on the Pi after a restart. Supervised motion is optional; reliable turns have not been verified.
 
 ## Try it locally
 
@@ -87,16 +88,18 @@ flowchart TD
     Catalog -->|Read| DB[(robot.db)]
     Preview -->|Save map metadata| DB
     Preview --> Planning[ROS 2 · SLAM and Nav2]
-    Manual --> Drive[ROS 2 · Motor controller]
+    Manual --> Shared[Shared drive control]
+    Planning -->|Confirmed goal only| Shared
+    Shared --> Drive[ROS 2 · Motor controller]
 ```
 
-The preview service saves map metadata to the same database that Node-RED reads. Only the manual control branch connects to the motor controller.
+The preview service saves map metadata to the same database that Node-RED reads. Manual control and supervised navigation share a single motor command publisher and cannot run together.
 
 | Service | Endpoint | Role |
 | --- | --- | --- |
 | Node.js | `:8080` on the Pi, `:8787` locally | Web UI, SQLite-backed sessions and authenticated APIs |
 | Node-RED | `127.0.0.1:1880` from Node | Saved map catalog and legacy automation |
-| Workspace preview | `127.0.0.1:19190` | ROS 2 telemetry, mapping and Nav2 path previews |
+| Workspace preview | `127.0.0.1:19190` | ROS 2 telemetry, mapping, Nav2 path previews and supervised goals |
 | Manual control | Private Unix socket | Separate hold-to-drive commands |
 | rosbridge / Foxglove | `:9090` / `:8765` | Legacy tools and developer diagnostics |
 

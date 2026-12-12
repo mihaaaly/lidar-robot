@@ -96,6 +96,7 @@ message instead of leaving a half-running service.
 | `PUBLIC_ORIGIN` | empty | Empty → derived from the request `Host` (recommended on the Pi: the address can change over DHCP). Set it only for a fixed address, e.g. `http://192.168.1.22:8080`. |
 | `MAPS_UPSTREAM_ORIGIN` | empty | Optional HTTP(S) origin at `127.0.0.1` or `[::1]`, with optional port; no credentials, path, query or fragment. Example: `http://127.0.0.1:1880`. |
 | `WORKSPACE_PREVIEW_ORIGIN` | empty | Optional loopback-only HTTP(S) origin for the stationary preview (same restrictions as the maps origin). Pi example: `http://127.0.0.1:19190`. |
+| `WORKSPACE_SHARED_DRIVE` | empty | Set to `1` only when the same Workspace process arbitrates manual and saved-map drive commands. Never enable with a standalone manual adapter. |
 | `MANUAL_CONTROL_SOCKET` | empty | Private Unix socket for the manual adapter (absolute path, at most 107 bytes). The manual-control deployment sets it in `lidar-auth.service`. |
 | `TRUST_PROXY` | `0` | `1` only behind a trusted reverse proxy (uses `X-Forwarded-For`). |
 | `COOKIE_SECURE` | `0` | `1` only with HTTPS. |
@@ -151,7 +152,7 @@ error and in the `X-Request-Id` response header.
 | `GET`/`POST` | `/api/workspace/manual-control` | Requires an active session. GET reports adapter status; POST accepts a bounded JSON command with an exact same-origin header. See [manual control](../docs/workspace-manual-control.md). |
 | `POST` | `/api/workspace/mode` | Authenticated mode switch. Use `{mode:"planning"}` for current SLAM or add `mapId` (catalog ID only) to localize on a saved map. Check telemetry for readiness. |
 | `POST` | `/api/workspace/save-map` | Requires an active session and the preview and catalog origins. Accepts `{name,epoch}` with no query. Returns `200 {map}` only after the current Mapping grid is saved and confirmed in the catalog; `409` name taken, `422` no savable grid, `503` unable to confirm. |
-| `POST` | `/api/workspace/navigation` | Requires an active session, an exact same-origin JSON request and `WORKSPACE_PREVIEW_ORIGIN`. Proxies only `{op:"start"|"keepalive"|"stop",...}` ticket operations to the isolated stationary Nav2 bench. No query string and no free-form motion fields. |
+| `POST` | `/api/workspace/navigation` | Requires an active session, an exact same-origin JSON request and `WORKSPACE_PREVIEW_ORIGIN`. Proxies only `{op:"start"|"keepalive"|"stop",...}` ticket operations to the configured navigation profile. No query string and no free-form motion fields. |
 
 For `/api/maps`, the Node service reads the raw Node-RED list at the configured
 origin. It forwards no incoming cookies, headers or query, and follows no
@@ -290,12 +291,15 @@ check). HTML is `no-store`, assets are `no-cache` (revalidate; no ETag/304).
 The Workspace uses session-gated `GET /api/workspace/telemetry`
 and origin-checked `POST /api/workspace/mode`, `/api/workspace/plan` and
 `/api/workspace/navigation`. The preview cannot command velocity or proxy raw
-ROS. Navigation is an opt-in stationary Nav2 bench workflow: only opaque ticket
+ROS. Navigation is opt-in: only opaque ticket
 operations (`start`, `keepalive`, `stop`) and an x/y goal are forwarded, and the
 reply is reduced to the robot's navigation state. The bench must run on a
 separate Node process with `MANUAL_CONTROL_SOCKET` unset; when that socket is
-configured, `/api/workspace/navigation` fails closed with `409`
-(`navigation_disabled`) instead of exposing a second motion path. Without a
+configured, `/api/workspace/navigation` normally fails closed with `409`
+(`navigation_disabled`) instead of exposing a second motion path. The integrated
+`WORKSPACE_SHARED_DRIVE=1` profile accepts only `drive:true` starts with
+the ticket issued for the calculated route. The robot enforces mutual
+exclusion, ticket validation and the operator heartbeat. Without a
 preview upstream, telemetry reports `{configured:false}` and the preview POST
 endpoints return `503`.
 See [Workspace](../docs/workspace-live.md) for testing and [deploy](../deploy/README.md)

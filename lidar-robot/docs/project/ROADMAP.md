@@ -21,9 +21,9 @@ A **Sensors off** nem állítja meg a hajtást.
 A demó akkor kész, ha a teljes folyamat újraindítás után is megismételhető ugyanazon
 a telepítésen. A külön próbák eredményeit és a nyitott kérdéseket a [státusz](STATUS.md) tartalmazza.
 
-## Későbbi próba: célhoz irányítás
+## Külön próba: célhoz irányítás
 
-A kijelölt célhoz a robot külön indításra elindulna, majd a cél közelében megállna.
+A [felügyelt célkövetés](../workspace-live.md#felügyelt-célkövetés-mentett-térképen) külön indítható. Nagyobb fordulásnál a robot megakadhat.
 Ez **nem feltétele a meglévő funkciók bemutatásának**. Fizikai próba csak ellenőrzött
 helymeghatározással, megszakítható céllal, igazolt kapcsolatvesztési leállással és
 egymást kizáró kézi és automatikus vezérléssel jöhet szóba. A sikert a tényleges

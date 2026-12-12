@@ -42,9 +42,13 @@ class Config:
     plan_timeout: float = 11.0
     stop_timeout: float = 6.0
     stationary_navigation: bool = False
+    supervised_drive: bool = False
+    start_probe: bool = False
+    short_goal: bool = False
     save_maps_dir: Path | None = None
     maps_db: Path | None = None
     live_planning: bool = False
+    manual_socket: str | None = None
 
     @property
     def ekf_params(self) -> Path:
@@ -68,7 +72,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         prog="python3 -m preview",
         description=(
             "Isolated stationary Workspace preview: loopback telemetry snapshot and a "
-            "Nav2 path preview. Never publishes velocity or drives motors."
+            "Nav2 path preview. Physical drive requires explicit opt-in."
         ),
     )
     parser.add_argument("--robot-root", default=None,
@@ -88,6 +92,11 @@ def parse_args(argv: list[str] | None = None) -> Config:
                         help="use the bundled Fast DDS loopback-only UDP profile")
     parser.add_argument("--stationary-navigation", action="store_true",
                         help="one NavigateToPose test with diagnostic-only output; disconnect motor power")
+    parser.add_argument("--short-goal", action="store_true", help="supervised short approach, three seconds maximum")
+    parser.add_argument("--start-probe", action="store_true", help="limit supervised drive to one brief start test")
+    parser.add_argument("--supervised-drive", action="store_true",
+                        help="supervised saved-map navigation, domain 78 only")
+    parser.add_argument("--manual-socket", help="share the motor output with manual control in catalog mode")
     parser.add_argument("--save-maps-dir", type=Path, help="existing directory for web-saved map files")
     parser.add_argument("--maps-db", type=Path, help="existing Node-RED SQLite map catalog")
     args = parser.parse_args(argv)
@@ -95,6 +104,16 @@ def parse_args(argv: list[str] | None = None) -> Config:
         parser.error("--save-maps-dir and --maps-db must be configured together")
     if args.live_planning and (args.map_yaml or args.stationary_navigation or not args.maps_db):
         parser.error("--live-planning requires a catalog and excludes fixed map / stationary navigation")
+    if args.short_goal and (not args.supervised_drive or args.start_probe):
+        parser.error("--short-goal requires --supervised-drive and excludes --start-probe")
+    if args.start_probe and not args.supervised_drive:
+        parser.error("--start-probe requires --supervised-drive")
+    if args.manual_socket is not None and not (args.manual_socket and args.live_planning and args.supervised_drive
+                                              and not args.short_goal and not args.start_probe):
+        parser.error("--manual-socket requires live planning and supervised drive without probe flags")
+    if args.supervised_drive and (args.stationary_navigation or args.ros_domain_id != 78 or
+                                  not (args.serial and args.loopback_udp and (args.map_yaml or args.manual_socket))):
+        parser.error("--supervised-drive requires fixed map or shared catalog mode, serial, loopback UDP and domain 78")
     if args.stationary_navigation and not (args.serial and args.map_yaml and args.loopback_udp):
         parser.error("--stationary-navigation requires --serial, --map-yaml and --loopback-udp")
 
@@ -120,8 +139,9 @@ def parse_args(argv: list[str] | None = None) -> Config:
     )
     return Config(robot_root=root, map_yaml=map_yaml, serial=args.serial,
                   port=args.port, domain_id=args.ros_domain_id, loopback_udp=args.loopback_udp,
+                  supervised_drive=args.supervised_drive, start_probe=args.start_probe, short_goal=args.short_goal,
                   stationary_navigation=args.stationary_navigation, save_maps_dir=save_dir, maps_db=maps_db,
-                  live_planning=args.live_planning)
+                  live_planning=args.live_planning, manual_socket=args.manual_socket)
 
 
 def build(config: Config, spawnfn=None, log: logging.Logger | None = None):
@@ -137,7 +157,7 @@ def build(config: Config, spawnfn=None, log: logging.Logger | None = None):
         ros.stop()
         ros = None
     backend = None
-    if config.stationary_navigation:
+    if config.stationary_navigation or config.supervised_drive:
         if ros is None:
             raise RosUnavailable("the stationary action test requires ROS")
         try:
@@ -145,11 +165,23 @@ def build(config: Config, spawnfn=None, log: logging.Logger | None = None):
         except RosUnavailable:
             ros.stop()
             raise
-        log.warning("stationary navigation enabled: keep motor power physically disconnected")
+        if config.supervised_drive:
+            log.warning("Physical supervised drive enabled")
+        else:
+            log.warning("stationary navigation enabled: keep motor power physically disconnected")
     supervisor = modes.Supervisor(
         config, telemetry, ros, spawnfn=spawnfn or modes.spawn, log=logging.getLogger("preview.modes")
     )
-    navigation = StationaryNavigation(telemetry, supervisor, backend) if backend is not None else None
+    navigation = None
+    if config.manual_socket:
+        from supervised_drive import WorkspaceDrive
+        navigation = WorkspaceDrive(telemetry, supervisor, backend, ros.node, config.manual_socket)
+    elif config.supervised_drive:
+        from supervised_drive import SupervisedDrive
+        navigation = SupervisedDrive(telemetry, supervisor, backend, ros.node, probe=config.start_probe,
+                                     short_goal=config.short_goal)
+    elif config.stationary_navigation:
+        navigation = StationaryNavigation(telemetry, supervisor, backend)
     if navigation is not None:
         navigation.start_watchdog()
     map_store = MapStore(config.save_maps_dir, config.maps_db) if config.save_maps_dir and config.maps_db else None
