@@ -1,6 +1,6 @@
 [Unit]
-Description=LiDAR Robot - motor controller for isolated manual control
-PartOf=lidar-manual-control.service
+Description=LiDAR Robot - motor controller for shared workspace drive
+PartOf=lidar-workspace-preview.service
 
 [Service]
 Type=simple
@@ -12,13 +12,13 @@ RuntimeDirectory=lidar-motor-controller
 RuntimeDirectoryMode=0700
 UMask=0077
 # Do not depend on Fast DDS shared memory removed by logind at logout.
-Environment=ROS_DOMAIN_ID=101 ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT
+Environment=ROS_DOMAIN_ID=78 ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT
 Environment=RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 Environment=FASTRTPS_DEFAULT_PROFILES_FILE=/home/admin/lidar-robot/lidar-robot/robot/preview/fastdds-loopback.xml
 ExecStartPre=/usr/bin/test -r /home/admin/lidar-robot/lidar-robot/robot/preview/fastdds-loopback.xml
 Environment=ROS_HOME=/run/lidar-motor-controller PYTHONDONTWRITEBYTECODE=1
 UnsetEnvironment=ROS_STATIC_PEERS ROS_LOCALHOST_ONLY FASTDDS_BUILTIN_TRANSPORTS
-ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && exec /usr/bin/python3 -u /home/admin/lidar-robot/lidar-robot/robot/src/motor_controller.py'
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && exec /usr/bin/python3 -u /home/admin/lidar-robot/lidar-robot/robot/src/motor_controller.py --ros-args -r /cmd_vel:=/supervised_drive'
 Restart=on-failure
 RestartSec=3
 KillSignal=SIGINT

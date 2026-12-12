@@ -8,7 +8,7 @@ units=/etc/systemd/system
 [[ ${1:-} == --motor-power-off || ${1:-} == --wheels-secured ]] || {
     echo 'Kapcsold le a motortápot, vagy stabilan bakold fel a robotot!'; exit 1;
 }
-for file in robot/manual_control.py robot/src/motor_controller.py robot/preview/map_save.py robot/preview/localization.py robot/preview/fastdds-loopback.xml server/server.js web/public/workspace.html deploy/systemd/lidar-auth.service.d/workspace.conf; do
+for file in robot/supervised_drive.py robot/manual_control.py robot/src/motor_controller.py robot/preview/map_save.py robot/preview/localization.py robot/preview/fastdds-loopback.xml server/server.js web/public/workspace.html deploy/systemd/lidar-auth.service.d/workspace.conf; do
     test -s "$file"
 done
 for file in config/{ekf,mapper_params_online_async,nav2_params}.yaml src/mpu6050_node.py data/{robot,auth}.db; do
@@ -23,12 +23,17 @@ sudo systemctl stop lidar-auth.service lidar-workspace-preview.service
 sudo systemctl stop lidar-manual-control.service lidar-motor-controller.service 2>/dev/null || {
     if systemctl is-active --quiet lidar-manual-control.service lidar-motor-controller.service; then exit 1; fi
 }
-rsync -aR --exclude=__pycache__ --exclude=node_modules --exclude=server/data server web/public web/experimental robot/manual_control.py robot/src/motor_controller.py robot/preview deploy/systemd "$dest/"
-sudo install -m 0644 deploy/systemd/lidar-*.service "$units/"
+rsync -aR --exclude=__pycache__ --exclude=node_modules --exclude=server/data server web/public web/experimental robot/supervised_drive.py robot/manual_control.py robot/src/motor_controller.py robot/preview deploy/systemd "$dest/"
+if systemctl cat lidar-manual-control.service >/dev/null 2>&1; then
+    sudo systemctl disable lidar-manual-control.service
+fi
+sudo install -m 0644 deploy/systemd/lidar-{auth,workspace-preview,motor-controller}.service "$units/"
 sudo install -D -m 0644 deploy/systemd/lidar-auth.service.d/workspace.conf "$units/lidar-auth.service.d/workspace.conf"
 sudo systemctl daemon-reload
 sudo systemctl enable --now nodered.service lidar-auth.service
-systemctl is-active nodered lidar-auth lidar-workspace-preview lidar-manual-control lidar-motor-controller
+for service in nodered lidar-auth lidar-workspace-preview lidar-motor-controller; do
+    systemctl is-active --quiet "$service"
+done
 curl -fsS --max-time 4 --retry 5 --retry-connrefused http://127.0.0.1:8080/auth.html -o /dev/null
 curl -fsS --max-time 4 --retry 5 --retry-connrefused http://127.0.0.1:19190/telemetry -o /dev/null
 cd "$dest/server"
@@ -41,7 +46,7 @@ const { setTimeout: delay } = require('node:timers/promises');
         if (result.value?.ready) return;
         await delay(1000);
     }
-    throw new Error('Manual Control nem üzemkész. Ellenőrizd a lidar-motor-controller és lidar-manual-control naplóját.');
+    throw new Error('Manual Control nem üzemkész. Ellenőrizd a lidar-motor-controller és lidar-workspace-preview naplóját.');
 })();
 JS
 echo 'Workspace: http://pi5-ros.local:8080/'

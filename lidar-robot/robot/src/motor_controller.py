@@ -107,6 +107,12 @@ class KernelGpioPwm:
                 pass
 
 
+# Approximate centre-to-centre distance of the two driven wheels.
+TRACK_WIDTH_M = 0.13
+# Preserve the existing open-loop pivot command, including manual left/right.
+PIVOT_GAIN = 0.5
+
+
 class MotorController(Node):
     def __init__(self):
         super().__init__('motor_controller')
@@ -121,7 +127,8 @@ class MotorController(Node):
         self.pwm_freq = 1000
         self.max_speed = 0.5
         self.min_pwm = 35.0
-        self.cmd_timeout = 2.0
+        self.supervised = self.resolve_topic_name("/cmd_vel") == "/supervised_drive"
+        self.cmd_timeout = 0.3 if self.supervised else 2.0
 
         dev_path = find_rp1_gpiochip()
         chip_num = int(dev_path.replace('/dev/gpiochip', ''))
@@ -145,12 +152,13 @@ class MotorController(Node):
         self.last_cmd_time = time.monotonic()
         self.is_moving = False
         self.received_command = False
+        self.last_motion_log = 0.0
 
         self.subscription = self.create_subscription(
             Twist,
             '/cmd_vel',
             self.cmd_vel_callback,
-            10
+            1
         )
         self.watchdog_timer = self.create_timer(0.1, self.watchdog_callback)
 
@@ -165,14 +173,24 @@ class MotorController(Node):
         linear = msg.linear.x
         angular = msg.angular.z
 
-        left_raw = (linear - angular * 0.5) / self.max_speed
-        right_raw = (linear + angular * 0.5) / self.max_speed
+        # A rolling arc needs a wheel speed difference of yaw_rate * track.
+        # Only the shared drive emits forward arcs here; legacy profiles
+        # and pure pivots retain their original motor mapping.
+        gain = TRACK_WIDTH_M / 2 if self.supervised and linear > 0 else PIVOT_GAIN
+        offset = angular * gain
+        left_raw = (linear - offset) / self.max_speed
+        right_raw = (linear + offset) / self.max_speed
 
         self.set_motor(self.IN1, self.IN2, left_raw)
         self.set_motor(self.IN3, self.IN4, right_raw)
-        moving = abs(left_raw) > 0.02 or abs(right_raw) > 0.02
-        if not self.received_command or self.is_moving != moving:
-            self.get_logger().info('Manual output requested' if moving else 'Zero output requested')
+        moving = abs(left_raw) >= 0.02 or abs(right_raw) >= 0.02
+        if moving and (not self.is_moving or self.last_cmd_time - self.last_motion_log >= 1.0):
+            self.last_motion_log = self.last_cmd_time
+            self.get_logger().info(
+                f'Motion output requested: linear={linear:.3f} angular={angular:.3f} '
+                f'left_raw={left_raw:.3f} right_raw={right_raw:.3f}')
+        elif not moving and (not self.received_command or self.is_moving):
+            self.get_logger().info('Zero output requested')
         self.received_command = True
         self.is_moving = moving
 
@@ -202,6 +220,7 @@ class MotorController(Node):
     def watchdog_callback(self):
         if self.is_moving and (time.monotonic() - self.last_cmd_time > self.cmd_timeout):
             self.stop_all()
+            self.get_logger().warning('Motor watchdog: command timeout, output stopped')
 
     def destroy_node(self):
         self.stop_all()
@@ -221,7 +240,7 @@ def main(args=None):
         pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

@@ -4,9 +4,15 @@
   Workspace-változásai. Kiinduló állapot rögzítve: 2026-12-01.
 - Alapfunkciók: bejelentkezés, térképkatalógus, élő LiDAR és SLAM-térkép,
   mentett térképen útvonal-előnézet, valamint négyirányú kézi vezérlés.
-- **A robot nem követi a megtervezett útvonalat.** A Workspace-ből a fizikai
-  mozgás csak kézi vezérléssel indítható. A fizikai célba érés továbbra is
-  [fejlesztési cél](ROADMAP.md#leadási-cél), nem kész funkció.
+- **Külön kísérleti profillal sikerült a felügyelt célba érés.** A
+  [rövid célkövetés](../workspace-live.md#kísérleti-felügyelt-célkövetés)
+  egy valódi próbáján a kezelő és a Nav2 is igazolta a megérkezést.
+  Az integrált indítási profilban minden kiválasztott mentett térképen elérhető
+  a többirányú, ismételhető célkövetés sikeres lokalizáció után. Az élő SLAM csak tervez.
+  A korábbi fizikai próba nem igazolja az új közös indítási profil működését.
+
+## Korábbi integrációs állapot (a felügyelt próba előtt)
+
 - A [motortáp nélküli Nav2-próba](../workspace-live.md#nav2-próba-lekapcsolt-motortáppal)
   külön kapcsolóval indul. A Nav2-integráció ebben a körben helyi; a Pi-re nem
   került új Nav2-próbakód.

@@ -102,7 +102,11 @@
             return mode === "planning" && packetInfo && packetInfo.planningMapId !== undefined &&
                 packetInfo.planningMapId !== (choice ? choice.id : null);
         }
+        function fixedMap() {
+            return packetInfo && packetInfo.planningMapId === undefined && packetInfo.navigation && packetInfo.navigation.drive;
+        }
         function sourceText() {
+            if (fixedMap()) { return "Route planning map: fixed robot map"; }
             return choice ? "Route planning map: “" + choice.name + "”" :
                 "Route planning map: Live SLAM (default)";
         }
@@ -166,7 +170,7 @@
                    means "no pose", and an old pose is treated as missing
                    instead of being drawn as a frozen live position. */
                 var fresh = packetAt > 0 && at - packetAt <= window.WorkspaceNavigation.STALE_MS;
-                return navBlock.pose && fresh ? { value: navBlock.pose, source: "stationary profile" } : null;
+                return navBlock.pose && fresh ? { value: navBlock.pose, source: navBlock.drive ? "supervised drive" : "stationary profile" } : null;
             }
             var estimate = latest(amcl, at);
             var value = msgPose(estimate);
@@ -245,10 +249,10 @@
                 !navigation.isActive();
         }
         function statusText() {
-            if (service === "disabled") { return "Stationary preview is not configured on this server."; }
+            if (service === "disabled") { return "Live workspace is not configured on this server."; }
             if (service === "signed-out") { return "Session expired. Sign in again to see live data."; }
             if (service === "offline") { return "Preview offline · Retrying…"; }
-            if (service === "connecting") { return "Connecting to stationary preview…"; }
+            if (service === "connecting") { return "Connecting to workspace…"; }
             if (modeNote) { return modeNote; }
             if (switching) { return "Switching preview mode…"; }
             if (state === "starting") {
@@ -259,9 +263,12 @@
                 return "Saved map unavailable or scan match uncertain. Check the LiDAR, retry or use Live SLAM.";
             }
             if (state === "error") { return "The sensor stack did not start. Check the robot or retry the mode."; }
+            if (packetInfo && packetInfo.planningMapId && packetInfo.navigation && packetInfo.navigation.drive) {
+                return "Saved map · Choose a destination in any direction, at least 20 cm away.";
+            }
             /* Manual driving has its own panel; calling the preview's drive
                "disabled" there is misleading, so say what it really is. */
-            return mode === "idle" ? "Choose Route planning to preview a route. The preview never drives the robot." :
+            return mode === "idle" ? "Choose Route planning. A saved map enables supervised navigation." :
                 MODE_LABELS[mode] + (mode === "planning" || manualAvailable() ? " · Preview only" : " · Drive disabled");
         }
 
@@ -305,8 +312,10 @@
                 telemetryAt: packetAt,
                 mapRevision: mapRevision,
                 navigation: packetInfo ? packetInfo.navigation : null,
+                catalogDrive: Boolean(packetInfo && packetInfo.planningMapId && !sourceMismatch()),
                 target: selected ? { x: selected.x, y: selected.y } : null,
                 planTarget: planTarget,
+                planTicket: plan && plan.ticket,
                 planEpoch: planEpoch,
                 planMapRevision: planMapRevision,
                 free: selected ? window.WorkspaceLiveMap.isFree(map, selected.x, selected.y) : null,
@@ -333,7 +342,9 @@
             for (var button of modeButtons) {
                 var current = button.dataset.previewMode === mode && service === "online";
                 button.setAttribute("aria-pressed", String(current));
-                button.disabled = !canSwitch() || (current && !sourceMismatch() && (state === "ready" || state === "idle"));
+                var reload = packetInfo && packetInfo.planningMapId && packetInfo.navigation && packetInfo.navigation.drive &&
+                    ["succeeded", "canceled", "stopped", "failed"].includes(packetInfo.navigation.state);
+                button.disabled = !canSwitch() || (current && !reload && !sourceMismatch() && (state === "ready" || state === "idle"));
             }
             text(dom["preview-status"], statusText());
             dom["map-save-form"].hidden = view !== "map" || mode !== "mapping" ||
@@ -499,7 +510,7 @@
             var mapId = null;
             if (next === "planning") {
                 choice = storedChoice();
-                mapId = choice ? choice.id : null;
+                mapId = choice && !fixedMap() ? choice.id : null;
             }
             clearData();
             switching = true;

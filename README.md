@@ -90,7 +90,7 @@ The following are project goals; the [roadmap](lidar-robot/docs/project/ROADMAP.
 - Nginx (optional, port `80`) only terminates TLS / reverse-proxies to the Node service; it must never serve `web/public` directly
 - The Sensor Workspace shows the live radar, robot pose, odometry and IMU through the authenticated web server.
 - Mapping displays the live SLAM map. Route Planning previews a Nav2 path on a saved map without sending motion commands. These two modes never publish maps at the same time.
-- [Manual Control](lidar-robot/docs/workspace-manual-control.md) is a separate authenticated hold-to-drive path with a robot-side watchdog. The Workspace does not drive planned routes or call the legacy Go Home flow.
+- [Manual Control](lidar-robot/docs/workspace-manual-control.md) is a separate authenticated hold-to-drive path with a robot-side watchdog. The installed Workspace also supports separately confirmed short goals on saved maps. Live SLAM remains preview-only.
 - An [opt-in stationary Nav2 test](lidar-robot/docs/workspace-live.md#nav2-próba-lekapcsolt-motortáppal) exercises goal acceptance and cancellation with motor power disconnected. Controller output is diagnostic only.
 - No-go zone editor (publishing keepout masks) — planned
 - Map selector — robot catalog in server mode, bundled sample maps in static demo mode. The Workspace can [save an active SLAM map](lidar-robot/docs/workspace-live.md#élő-térkép-mentése) to the catalog without switching the planning map.
@@ -109,7 +109,7 @@ To enable parallel development, the hardware and web teams rely on a predefined 
 - **Workspace:** `/scan`, `/map`, `/odom`, `/imu/data_raw`, TF and AMCL; route previews use Nav2 `ComputePathToPose`, not `NavigateToPose` or `/cmd_vel`.
 - **Legacy Node-RED flow:** `/goal_pose` (`geometry_msgs/msg/PoseStamped`); not used by the Workspace.
 - **Planned (no code yet):** `/keepout_mask`, `/battery_state`
-- **ROS 2 domains:** `78` (localhost-only preview service; standalone CLI defaults to `77`), `101` (localhost-only manual control) and `10` (legacy bringup).
+- **ROS 2 domains:** `78` (loopback Workspace and shared motor output; standalone CLI defaults to `77`) and `10` (legacy bringup).
 - **Workspace transport:** same-origin `/api/workspace/*`; Node connects to the preview over loopback HTTP and to manual control over a private Unix socket.
 - **Node catalog entry:** `{id, map_name, map_file, home_pose: {x, y, theta}}`
 
@@ -362,7 +362,7 @@ ros2 launch rplidar_ros rplidar.launch.py
 
 ## 9. Development Roadmap (5-Phase Implementation Plan)
 
-The Workspace can preview a route and drive the robot manually, but it does not follow the route. Reaching and stopping at a browser-selected goal remains the next navigation milestone in the [project roadmap](lidar-robot/docs/project/ROADMAP.md).
+The separate [supervised short-goal profile](lidar-robot/docs/workspace-live.md#kísérleti-felügyelt-célkövetés) reached a browser-selected goal in one physical trial. Nav2 reported success and the operator confirmed arrival. This is a one-shot, near-straight approach on a fixed map, not general autonomous navigation. The integrated boot profile offers [supervised drive](lidar-robot/docs/workspace-live.md#felügyelt-célkövetés-mentett-térképen) after localization on a selected catalog map, including new saves. Boot never starts a goal.
 
 See the [project status](lidar-robot/docs/project/STATUS.md) for what was verified locally or on the Pi, and what still needs a hardware test.
 

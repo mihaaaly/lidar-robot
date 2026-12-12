@@ -145,7 +145,7 @@ def commands(mode: str, config: Any, prefix_of=None, python: str = sys.executabl
         rows = [row for row in rows if row[0] not in OPTIONAL]
 
     tree = None
-    if mode == "planning" and config.stationary_navigation:
+    if mode == "planning" and (config.stationary_navigation or (config.supervised_drive and config.map_yaml is not None)):
         from .stationary_navigation import TREE
 
         _require(TREE)
@@ -156,6 +156,30 @@ def commands(mode: str, config: Any, prefix_of=None, python: str = sys.executabl
     for role, package, executable, node, lifecycle, tail in rows:
         args = [_fill(arg, config).replace("{stationary_tree}", tree) if tree is not None
                 else _fill(arg, config) for arg in tail]
+        if config.supervised_drive and role == "controller_server":
+            args[args.index("/cmd_vel:=/workspace_stationary/velocity")] = "/cmd_vel:=/supervised_input"
+            if config.manual_socket:
+                # Turn in place before following a path behind the robot. Count
+                # angular progress during a long turn, not only displacement.
+                # RPP limits each turn command relative to measured odometry.
+                # At rest a 10 Hz loop needs 5 rad/s² to request 0.5 rad/s.
+                args.extend(_p("controller_frequency:=10.0",
+                               "FollowPath.use_rotate_to_heading:=true",
+                               "FollowPath.rotate_to_heading_angular_vel:=0.50",
+                               "FollowPath.max_angular_accel:=5.0",
+                               # Let RPP collision-check and follow arcs up to ~60°.
+                               # A destination specifies a position, not a parking heading.
+                               "FollowPath.rotate_to_heading_min_angle:=1.0471975512",
+                               "general_goal_checker.yaw_goal_tolerance:=3.141593",
+                               "FollowPath.use_collision_detection:=true",
+                               "progress_checker_plugins:=[workspace_progress]",
+                               "workspace_progress.plugin:=nav2_controller::PoseProgressChecker",
+                               "workspace_progress.required_movement_radius:=0.10",
+                               "workspace_progress.required_movement_angle:=0.15",
+                               "workspace_progress.movement_time_allowance:=10.0"))
+            if config.short_goal or config.manual_socket:
+                args.extend(_p("FollowPath.desired_linear_vel:=0.20",
+                               "FollowPath.approach_velocity_scaling_dist:=0.20"))
         if package is None:  # deployed script under <robot-root>/src
             argv = [python, os.fspath(config.imu_node), *args]
         else:
@@ -346,7 +370,9 @@ class Supervisor:
             self._fail(mode)
             return
         try:
-            if self._selected is not None:
+            saved_drive = (mode == "planning" and self._config.supervised_drive and
+                           (self._selected is not None or self._config.map_yaml is not None))
+            if self._selected is not None or saved_drive:
                 # Read the selected grid and scan before starting AMCL. Avoid an
                 # arbitrary origin estimate and never publish a motion goal.
                 from .localization import match_scan
@@ -360,6 +386,10 @@ class Supervisor:
                 plan = plan[split:]
             if plan:
                 self._launch(plan)
+            if saved_drive:
+                # The navigator's own TF buffer starts after AMCL and may
+                # not yet cover the latest odometry stamp at activation.
+                self._nap(2.0)
         except _Superseded:
             self._log.info("mode %s superseded by a newer request", mode)
             self._stop()

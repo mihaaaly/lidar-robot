@@ -163,7 +163,8 @@ class Api:
                 "mode": mode, "state": state, "messages": messages}
         if mode == "planning" and state in ("ready", "error") and getattr(self._config, "live_planning", False):
             body["planningMapId"] = self._supervisor.planning_map_id
-        if self._navigation is not None:
+        if self._navigation is not None and (not getattr(self._config, "live_planning", False)
+                                              or body.get("planningMapId")):
             body["navigation"] = self._navigation.status(snapshot.epoch, snapshot.map_revision)
         if self._map_store is not None:
             live_epoch, _, sample = self._telemetry.map_sample(MAX_MAP_AGE)
@@ -179,14 +180,18 @@ class Api:
         if (isinstance(payload, dict) and set(payload) == {"mode", "mapId"} and
                 payload["mode"] == "planning" and isinstance(payload["mapId"], str) and
                 re.fullmatch(r"catalog-[0-9a-f]{64}", payload["mapId"]) and
-                self._map_store and getattr(self._config, "live_planning", False) and self._navigation is None):
+                self._map_store and getattr(self._config, "live_planning", False)):
             try:
                 path = self._map_store.lookup(payload["mapId"])
             except (OSError, sqlite3.Error, ValueError):
                 return 503, {"error": "unavailable"}
             if path is None:
                 return 422, {"error": "unknown_map"}
-            if not self._supervisor.request("planning", map_yaml=path, map_id=payload["mapId"]):
+            request = self._supervisor.request if self._navigation is None else self._navigation.change_mode
+            result = request("planning", map_yaml=path, map_id=payload["mapId"])
+            if result is None:
+                return 409, {"error": "navigation_active"}
+            if not result:
                 return 503, {"error": "shutting_down"}
             return 200, {"mode": "planning"}
         if not isinstance(payload, dict) or set(payload) != {"mode"}:
@@ -260,8 +265,13 @@ class Api:
         target = parse_target(payload)
         if target is None:
             return 422, {"error": "invalid_target"}
-        epoch = self._telemetry.collect().epoch
-        grid = Grid.from_message(self._telemetry.get("/map"))
+        epoch, revision, message = self._telemetry.map_sample()
+        drive = getattr(self._config, "manual_socket", None) and self._supervisor.planning_map_id
+        if drive:
+            ticket = self._navigation.planning_ticket()
+            if not ticket:
+                return 409, {"error": "navigation_conflict"}
+        grid = Grid.from_message(message)
         if grid is None:
             return 409, {"error": "not_ready"}  # cannot prove the target is free
         problem = grid.target_error(*target)
@@ -280,6 +290,11 @@ class Api:
         if problem:
             self._log.info("planner returned an unusable path: %s", problem)
             return 422, {"error": problem}
+        if drive:
+            ticket = self._navigation.prepare_route(ticket, (epoch, revision), target, path["poses"])
+            if not ticket:
+                return 409, {"error": "not_ready"}
+            path["ticket"] = ticket
         if len(dumps({"path": path}).encode()) > MAX_REPLY_BYTES:
             return 422, {"error": "path_too_large"}  # never truncate a path
         return 200, {"path": path}

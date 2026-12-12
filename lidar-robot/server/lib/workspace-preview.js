@@ -286,7 +286,9 @@ function parseNavigationRequest(body) {
         return { op: "keepalive", ticket: body.ticket, owner: body.owner };
     }
 
-    if (!hasExactKeys(body, ["op", "ticket", "owner", "epoch", "mapRevision", "x", "y"])) {
+    const keys = ["op", "ticket", "owner", "epoch", "mapRevision", "x", "y"];
+    if (body.drive === true) { keys.push("drive"); }
+    if (!hasExactKeys(body, keys)) {
         return null;
     }
 
@@ -305,6 +307,7 @@ function parseNavigationRequest(body) {
 
     return {
         op: "start",
+        ...(body.drive === true ? { drive: true } : {}),
         ticket: body.ticket,
         owner: body.owner,
         epoch: body.epoch,
@@ -486,6 +489,7 @@ function normalizeNavigationTelemetry(value) {
     return {
         state: value.state,
         ticket: value.ticket,
+        ...(value.drive === true ? { drive: true } : {}),
         mapRevision: mapRevision,
         pose: normalizeNavigationPose(value.pose)
     };

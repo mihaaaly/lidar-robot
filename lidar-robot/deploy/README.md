@@ -8,14 +8,16 @@ kapcsold be a **Live Mode**-ot. A **Manual Control** panelen várd meg a **Ready
 jelzést. A **Mapping** indítja a LiDAR-t és a SLAM-ot, a **Sensors off** leállítja
 őket. A rendszer bekapcsoláskor szándékosan `idle`, nem indul mozgás.
 A **Route planning** alapból az aktuális SLAM-térképpel számol. A térképválasztón
-kijelölt mentett pályán a LiDAR-mérésből becsli az AMCL kezdőpózt. Nincs
-automatikus útvonalkövetés. A közös akkumulátor a LiDAR-t is táplálja.
+kijelölt mentett pályán a LiDAR-mérésből becsli az AMCL kezdőpózt. Sikeres illesztés után
+a [felügyelt célkövetés](../docs/workspace-live.md#felügyelt-célkövetés-mentett-térképen)
+külön megerősítéssel indítható. Új térképhez sem kell konfigurációt módosítani. A közös akkumulátor a LiDAR-t is táplálja.
 
 A pi5-ros integrált profilja **a lentebbi különálló próbák helyett** a
 `lidar-auth.service.d/workspace.conf` kiegészítést használja. Az auth indítja
-az előnézetet (ROS 78), a Node-RED-et és a kézi adaptert (ROS 101), az adapter
-pedig a motorvezérlőt. Mindkét ROS-domain a Fast DDS helyi UDP-profilját
-használja, hogy az SSH-kijelentkezés ne törölje a kommunikációhoz szükséges
+a Workspace-t és a Node-RED-et. A Workspace indítja a motorvezérlőt.
+A kézi adapter a Workspace folyamatában fut; a régi `lidar-manual-control.service`
+maradjon leállítva. Közös kimenet: `/supervised_drive`, 78-as ROS-domain.
+A Fast DDS helyi UDP-profilját használjuk, hogy az SSH-kijelentkezés ne törölje a kommunikációhoz szükséges
 erőforrásokat. A `--live-planning` profilhoz python3-numpy szükséges. A régi `robot-bringup` maradjon letiltva. A Pi-n a
 `robot/data/robot.db` szimbolikus link a Node-RED meglévő
 `/home/admin/lidar-robot/robot/data/robot.db` fájljára; mentéskor ezt is mentsd.
@@ -153,8 +155,7 @@ Megjegyzés: ha a felhasználóneved nem `admin`, írd át a service fájlban a
 
 ## Kézi vezérlés
 
-A két kísérő unit telepítése után a `lidar-auth.service` automatikusan indítja
-az illesztőt és a motorvezérlőt; a két kísérő unitot nem kell külön engedélyezni.
+A fenti integrált telepítésben az illesztő és a motorvezérlő automatikusan indul.
 A böngésző meglévő Demo módja változatlan; a **Manual Control** Live módban
 lesz kész, amint az illesztő felderítette a motorvezérlőt.
 
@@ -163,21 +164,11 @@ szükséges az `admin` felhasználónak. Ne fusson más GPIO-motorvezérlő, pé
 a motoros node-ot is indító régi bringup. Ha a Pi munkapéldányában a
 `robot/src/motor_controller.py` eddig nem volt verziókövetett, új checkout előtt
 mentsd el, és hasonlítsd össze a repó változatával. Ne indíts rosbridge-et,
-Node-RED ROS-kapcsolatot vagy egyéb publikálót a helyi 101-es ROS-domainen.
+Node-RED ROS-kapcsolatot vagy egyéb publikálót a helyi 78-as ROS-domainen.
 Az auth weboldalt csak HTTPS-en, SSH-alagúton vagy elkülönített, megbízható
 hálózaton tedd elérhetővé.
 
-A belső `lidar-robot/` könyvtárból, a frissített checkouton:
-
-```bash
-sudo install -m 0644 deploy/systemd/lidar-auth.service \
-    deploy/systemd/lidar-manual-control.service deploy/systemd/lidar-motor-controller.service \
-    /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable lidar-auth.service
-sudo systemctl restart lidar-auth.service
-systemctl is-active lidar-auth.service lidar-manual-control.service lidar-motor-controller.service
-```
+Ellenőrzés: `systemctl is-active lidar-auth lidar-workspace-preview lidar-motor-controller`.
 
 A web unit a `/run/lidar-manual-control/control.sock` privát socketet használja;
 egy korábban felvett üres `MANUAL_CONTROL_SOCKET` sor az env fájlban felülírná
@@ -233,84 +224,25 @@ Ellenőrzés:
 
 ---
 
-## 3.5. Álló robotos Workspace a Pi webszerverén
+## 3.5. Az integrált Workspace ellenőrzése
 
-Ehhez a próbához a motortáp maradjon fizikailag lekapcsolva. A preview unit
-ütközést jelöl a `robot-bringup.service` és a `lidar-robot.service` unitokkal;
-a saját kézi vezérlő unitokat és a kézzel indított ROS-folyamatokat ez nem tiltja
-le. Ha a `lidar-auth.service` a kézi adapterre mutató `Wants=` függőséggel van
-telepítve, az újraindítása elindíthatja a kézi vezérlő unitokat is. Ilyen
-telepítésen ne kövesd változtatás nélkül ezt a próbamenetet: előbb külön
-ellenőrizni kell, hogy a kézi adapter és a motorvezérlő nem indul el a próba
-alatt. A preview nem indít rosbridge-et, Foxglove-ot, motorvezérlőt vagy
-útvonalkövetőt.
+A fenti telepítés után lekapcsolt motortáppal vagy biztosan megemelt kerekekkel
+ellenőrizd a szolgáltatásokat. A `lidar-workspace-preview.service` már **nem**
+állópróba: a `--live-planning --supervised-drive --manual-socket`
+kapcsolókat együtt használja. Az induló állapot `idle`, a privát socket helye
+`/run/lidar-manual-control/control.sock`. A 19190-es HTTP-port maradjon loopbacken.
 
-1. Mentés után együtt telepítsd az új `web/public/` és `server/` kódot, valamint
-   a `robot/preview/` modult. **Ne másold át és ne cseréld le** a futó SQLite
-   adatbázist, a `/etc/lidar-auth.env`-et vagy a Pi meglévő ROS-konfigurációját.
-2. A unit a Pi Jazzy és `rf2o` overlay telepítésére, valamint a `robot/config/`
-   alatt lévő `ekf.yaml`, `mapper_params_online_async.yaml`, `nav2_params.yaml`
-   fájlokra és a `robot/src/mpu6050_node.py`-ra épít. Ellenőrizd a unitban a
-   `/dev/serial/by-id/…` útvonalat. A mentett térkép YAML és a hozzá tartozó PGM
-   kerüljön külön `robot/maps/stationary-preview/` mappába, egymás mellé;
-   a YAML legyen `map.yaml`, és az `image` mező relatív fájlnevet adjon meg.
-3. Indítsd az előnézetet kézzel (a unit nincs automatikus indulásra felvéve):
-
-   ```bash
-   sudo install -m 644 deploy/systemd/lidar-workspace-preview.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl start lidar-workspace-preview.service
-   curl --fail --retry 5 --retry-connrefused http://127.0.0.1:19190/telemetry
-   ```
-
-   A preview kezdetben `idle`. A `19190` csak loopbacken figyel; nem kell és
-   nem szabad LAN-ra kitenni. A unit `--ros-domain-id 78` kapcsolója külön,
-   helyi ROS 2 domaint választ. A `--loopback-udp` a csomagban lévő
-   `robot/preview/fastdds-loopback.xml` profilt állítja be: a ROS-forgalom csak
-   a `127.0.0.1` címen megy, és nem függ a bejelentkezés végén törölhető Fast DDS
-   megosztott memóriától. A `python3 -m preview` alapértelmezett domainje `77`.
-4. Add hozzá a **meglévő** `/etc/lidar-auth.env`-hez a
-   `WORKSPACE_PREVIEW_ORIGIN=http://127.0.0.1:19190` sort. Ha a Node-RED
-   térképkatalógusa elérhető ugyanazon a gépen a `1880`-as porton, a katalógushoz
-   külön a `MAPS_UPSTREAM_ORIGIN=http://127.0.0.1:1880` beállítás kell. Ez nem
-   tölti be a kiválasztott térképet a ROS-ba. Az indítási feltételek fenti
-   ellenőrzése után futtasd:
-
-   ```bash
-   sudo systemctl restart lidar-auth.service
-   ```
-
-   A meglévő webcímen és fiókkal ellenőrizd a
-   [Mapping / Radar / Route planning folyamatot](../docs/workspace-live.md#használat).
-   A próba után kattints a **Sensors off** gombra, és ellenőrizd a preview
-   unit naplóját: `journalctl -u lidar-workspace-preview.service -n 80`.
-   Ha nem indul el egy mód, a naplóban a hiányzó ROS-témák mellett látszik,
-   hány kiadót észlelt az előnézet. A ROS végrehajtószál váratlan hibája
-   külön naplóbejegyzést kap.
-
-### Webes térképmentés
-
-A unit a `--save-maps-dir data/saved-maps` könyvtárba menti a YAML–PGM párokat,
-és a `--maps-db data/robot.db` adatbázisba írja a bejegyzéseket. A két beállítás együtt
-kapcsolja be a mentést; saját telepítésnél a könyvtárnak előre léteznie kell.
-A fájlok és a katalógus mentését együtt kezeld. A preview felhasználójának
-írási jog kell mindkét helyhez (az SQLite könyvtárához is).
-
-A Pi-n telepítés előtt ellenőrizd, hogy a Node-RED **ugyanazt** a `robot.db`-t
-olvassa, és a `maps` tábla `home_x`, `home_y`, `home_theta` mezői felvehetnek
-`NULL`-t (`sqlite3 /abszolút/út/robot.db 'PRAGMA table_info(maps);'`). A fenti
-alapséma ezt engedi; meglévő adatbázist a preview nem migrál. A webes
-mentéshez a 4. pontban szereplő mindkét origin szükséges. A Mapping mód a
-mentéshez legfeljebb 15 másodperces térképmintát használ (a Jazzy minta
-`map_update_interval` értéke 5 másodperc).
-
-**Visszaállítás:** állítsd le a `lidar-workspace-preview.service`-t. Távolítsd
-el a hozzáadott `WORKSPACE_PREVIEW_ORIGIN` sort, állítsd vissza a mentett
-web/backend kódot, és indítsd újra a `lidar-auth.service`-t. Ehhez az auth DB-t
-nem kell visszaállítani vagy másolni. Ne indíts motoros bringupot a rövid
-betápkábellel végzett próba részeként.
-
----
+A térképekhez a `robot/data/saved-maps` könyvtár és a `robot/data/robot.db`
+katalógus együtt szükséges. A telepítés ezeket nem cseréli. Mentés után válaszd ki
+az új térképet, ellenőrizd az illesztést, majd a **Drive to destination** panelt.
+A Node szolgáltatásban a `WORKSPACE_SHARED_DRIVE=1` csak ehhez a közös
+vezérlőhöz használható. A különálló kézi adapter mellett ne állítsd be.
+A szolgáltatásfájlokat és a programot együtt kell frissíteni: a régi integrált
+`--short-goal` kapcsolókombinációt az új program elutasítja.
+Hiba esetén: `journalctl -u lidar-workspace-preview -u lidar-motor-controller -n 80`.
+Visszaállításkor lekapcsolt motortáppal állítsd le az auth, Workspace és motor
+szolgáltatásokat, együtt állítsd vissza a korábbi kódot és unitokat, majd
+`sudo systemctl daemon-reload` után indítsd újra az auth szolgáltatást.
 
 ## 3.6. Nav2-próba lekapcsolt motortáppal
 
