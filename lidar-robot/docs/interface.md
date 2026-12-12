@@ -1,12 +1,7 @@
-# Interface — robot ↔ web szerződés
+# Robot és webes felület – interfészek
 
-Ez a fájl a **tényleges** szerződés a ROS 2 oldal és a web UI között. Ha valamit
-megváltoztatsz az egyik oldalon, itt is frissíteni kell — ez a dokumentum a
-nézeteltérések helye, nem a tervek gyűjteménye.
-
-> **Státusz-jelölés:** ✅ = implementálva és használja a kód · 🟡 = a kód előkészítve,
-> de nincs mögötte implementáció · ⬜ = csak terv (még nincs kód egyik oldalon sem).
-> A "hol" oszlop mindig a valós fájlra mutat.
+A böngésző a Node szolgáltatáson keresztül éri el a robotot. A végpontok és
+az üzenetformátumok változásakor frissítsd ezt a leírást.
 
 ## 1. Szállítási réteg (transport)
 
@@ -32,7 +27,7 @@ nézeteltérések helye, nem a tervek gyűjteménye.
 | Végpont | Bemenet | Eredmény |
 | :-- | :-- | :-- |
 | `GET /api/workspace/telemetry` | opcionális `?after=N&epoch=ID` | `{configured:true,epoch,revision,mode,state,messages:[{topic,msg}]}`; unkonfigurált szervernél `{configured:false}` |
-| `POST /api/workspace/mode` | `{mode}` értéke `idle`, `mapping` vagy `planning` | az elfogadott `{mode}`; az indulás állapota a telemetriában |
+| `POST /api/workspace/mode` | `mode`: `idle`, `mapping` vagy `planning`; tervezésnél opcionális `mapId` | az elfogadott `{mode}`; az indulás állapota a telemetriában |
 | `POST /api/workspace/plan` | `{"x":…,"y":…}` méter a `map` keretben | `{path:…}` (`nav_msgs/msg/Path`), csak kész tervezővel |
 
 Az `epoch` a robot üzemmódjának adatsorozatát azonosítja; váltáskor a kliens
@@ -104,16 +99,12 @@ HTTP-válasz még nem jelent sikeres lokalizációt.
 
 ## 4. Node-RED HTTP API
 
-A flow-k (`robot/nodered/flows.json`, 20 node, 2 tab) ezt a két végpontot adják:
+A `robot/nodered/flows.json` végpontjai közül a Workspace csak a térképlistát használja, a Node szerveren keresztül.
 
 | Végpont | Metódus | Mit csinál |
 | :-- | :-- | :-- |
 | `/api/maps` | GET | `SELECT * FROM maps;` a `robot.db`-ből, nyers JSON tömb (`map_name`, `map_file`, `home_x`, `home_y`, `home_theta`, `is_active`, esetleges további oszlopok) |
 | `/api/go-home` | POST | aktív térkép bázispontját lekéri, `/goal_pose`-t publikál a rosbridge-en, `system_logs`-ba ír |
-
-```bash
-curl -s http://<PI_IP>:1880/api/maps | head
-```
 
 Korlát: a Node-RED `http in` node-oknak **nincs** auth-juk és nincs origin-ellenőrzésük,
 ezért ezeket csak a helyi hálózatról szabad elérni. A böngésző nem hívja őket közvetlenül.
@@ -143,18 +134,11 @@ A szerveres módot a Node által kiszolgált HTML `lidar-served-by` metaeleme
 jelöli. Az auth API hibája esetén a felület **nem** esik vissza demó loginra.
 A statikus demó nem hív auth vagy robot API-t.
 
-## 6. Hogyan ellenőrizd a szerződést
+## Ellenőrzés a Pi-n
+
+A [szolgáltatások ellenőrzése](../deploy/README.md#ha-valamelyik-funkció-nem-elérhető)
+után a webes végpontot is próbáld ki. Bejelentkezés nélkül a válasz `401`:
 
 ```bash
-# élő topikok a Pi-n
-ros2 topic list
-ros2 topic echo /scan --once | head -5
-
-# álló robotos előnézet a Pi-n (belső port)
-curl --fail http://127.0.0.1:19190/telemetry
-# külső API bejelentkezés nélkül: 401
-curl -i http://<PI_IP>:8080/api/workspace/telemetry
-
-# Node-RED API
-curl -s http://<PI_IP>:1880/api/maps
+curl -i http://127.0.0.1:8080/api/workspace/telemetry
 ```
