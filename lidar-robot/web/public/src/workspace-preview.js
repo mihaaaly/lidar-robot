@@ -4,6 +4,10 @@
 
     var API = "/api/workspace/";
     var MODES = ["idle", "mapping", "planning"];
+    /* The only map id this page may put on the wire: the server catalog
+       shape ("catalog-" + sha256). Validated again here, so a demo/static
+       map id can never reach the robot even if a caller passes one. */
+    var CATALOG_ID = /^catalog-[0-9a-f]{64}$/;
     var STATES = ["idle", "starting", "ready", "error"];
     var ORDER = ["/tf_static", "/tf", "/map", "/amcl_pose", "/odom", "/imu/data_raw", "/scan"];
     var NAVIGATION_STATES = ["unavailable", "ready", "submitting", "accepted", "canceling",
@@ -86,13 +90,20 @@
             window.clearTimeout(timer);
         }
 
-        async function setMode(mode) {
+        /* mode is one of MODES. mapId is optional: only Route planning can
+           name a catalog map, and without it the wire format stays { mode }
+           (the robot then plans on its live SLAM map). */
+        async function setMode(mode, mapId) {
             if (!lifetime || controlPending || !MODES.includes(mode)) { return false; }
+            var body = { mode: mode };
+            if (mode === "planning" && typeof mapId === "string" && CATALOG_ID.test(mapId)) {
+                body.mapId = mapId;
+            }
             var run = lifetime;
             controlPending = true;
             revision += 1;
             try {
-                await request("mode", run, { mode: mode });
+                await request("mode", run, body);
                 return run === lifetime;
             } finally {
                 if (run === lifetime) {
@@ -112,6 +123,15 @@
                 throw new Error("Invalid route");
             }
             return result.path;
+        }
+
+        async function saveMap(name, epoch) {
+            if (!lifetime || controlPending || !cursor || cursor.mode !== "mapping" ||
+                cursor.state !== "ready" || cursor.epoch !== epoch) {
+                throw Object.assign(new Error("Mapping not ready"), { status: 422 });
+            }
+            var result = await request("save-map", lifetime, { name: name, epoch: epoch });
+            if (!result || !result.map || result.map.map_name !== name) { throw new Error("Unconfirmed save"); }
         }
 
         /* POST /api/workspace/navigation with the same authenticated fetch as
@@ -140,7 +160,7 @@
             return data.state;
         }
 
-        return { start: start, stop: stop, setMode: setMode, plan: plan, navigate: navigate };
+        return { start: start, stop: stop, setMode: setMode, plan: plan, navigate: navigate, saveMap: saveMap };
     }
 
     window.WorkspacePreview = { create: create };

@@ -79,9 +79,9 @@ CREATE TABLE maps (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   map_name   TEXT    NOT NULL,
   map_file   TEXT    NOT NULL,
-  home_x     REAL    NOT NULL,
-  home_y     REAL    NOT NULL,
-  home_theta REAL    NOT NULL,
+  home_x     REAL,
+  home_y     REAL,
+  home_theta REAL,
   is_active  INTEGER NOT NULL DEFAULT 1,
   notes      TEXT
 ) STRICT;

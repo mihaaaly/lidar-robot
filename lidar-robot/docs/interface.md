@@ -88,11 +88,19 @@ Egy bejegyzés alakja:
 }
 ```
 
-A `map_file` csak fájlnév, nem elérési út vagy letöltési URL. Az `id` a pontos
+A `home_pose` értéke `null`, ha nincs bázispont. A `map_file` csak fájlnév,
+nem elérési út vagy letöltési URL. Az `id` a pontos
 `map_name` értékéből képződik; az ismétlődő név forráshiba, az átnevezés új
-azonosítót eredményez. A `lidar.map` (`localStorage`, `{ id, name, at }`) csak
+azonosítót eredményez. A `lidar.map` (`localStorage`, `{ v: 2, id, name, at }`) csak
 böngészőoldali választás, nem jogosultság és nem robotállapot. A Workspace frissítéskor
 az aktuális katalógusból oldja fel az azonosítót; hiányzó térkép helyett nem választ másikat.
+
+A `POST /api/workspace/mode` tervezésnél `{mode:"planning"}` (élő SLAM)
+vagy `{mode:"planning",mapId:"catalog-…"}` (mentett térkép) alakot fogad.
+A robot a saját katalógusában oldja fel az azonosítót, nem fogad fájlnevet.
+A telepített profilban a telemetria `planningMapId` értéke élő tervezéskor
+`null`, mentett térképnél az azonosító. A módváltás aszinkron: a sikeres
+HTTP-válasz még nem jelent sikeres lokalizációt.
 
 ## 4. Node-RED HTTP API
 
@@ -119,6 +127,12 @@ beállítás szerinti loopback originen, és csak a 3. szakasz mezőit adja viss
 beállítás, a forráshiba vagy a hibás adat. Nincs átirányítás-követés, robotparancs
 vagy fájlkiszolgálás. A Pi-n a tényleges soralak, az egyedi nevek és a helyi
 elérhetőség még ellenőrizendők. A helyi próba leírása: [server/README.md](../server/README.md).
+
+A sessionvédett `POST /api/workspace/save-map` csak `{name,epoch}` alakú
+JSON-t fogad. A preview a megadott Mapping munkamenet legfrissebb SLAM-rácsát
+menti. A `200 {map}` válasz előtt a Node ellenőrzi a katalógusban az új sort.
+`409`: foglalt név; `422`: nincs menthető aktuális térkép; `503`: a mentés nem
+igazolható. A mentés nem változtat aktív térképet vagy ROS-módot.
 
 A web UI bejelentkezési felülete a Node auth service-t használja. A részletes
 API (`/api/auth/health`, `/register`, `/login`, `/session`, `/logout`), a

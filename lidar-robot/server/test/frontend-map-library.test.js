@@ -45,6 +45,14 @@ test("the server library uses same-origin catalog GET and adapts only real metad
     assert.equal(calls, 1);
 });
 
+test("a newly saved map can have no base pose", async function () {
+    const library = makeLibrary(true, async () => ({ ok: true, data: { maps: [{
+        id: "catalog-2", map_name: "New scan", map_file: "map-generated.yaml", home_pose: null
+    }] } }));
+    const [map] = await library.load();
+    assert.equal(map.baseCoordinates, null);
+});
+
 test("a real empty result does not fall back to demo maps", async function () {
     const library = makeLibrary(true, async () => ({ ok: true, status: 200, data: { maps: [] } }));
     assert.equal((await library.load()).length, 0);

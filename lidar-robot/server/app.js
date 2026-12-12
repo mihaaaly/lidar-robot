@@ -410,7 +410,7 @@ function createApp(config, options) {
     const workspaceActions = {
         mode: {
             parse: workspacePreview.parseModeRequest,
-            send: async (origin, target) => ({ mode: await workspacePreview.sendMode(origin, target.mode) }),
+            send: async (origin, target) => ({ mode: await workspacePreview.sendMode(origin, target) }),
             rejected: "The robot rejected the requested mode.",
             invalid: "The requested mode is not available."
         },
@@ -419,6 +419,26 @@ function createApp(config, options) {
             send: async (origin, target) => ({ path: await workspacePreview.sendPlan(origin, target) }),
             rejected: "The planner rejected the requested target.",
             invalid: "The requested target is outside the known map."
+        },
+        map_save: {
+            parse: workspacePreview.parseSaveMapRequest,
+            send: async (origin, target) => {
+                const catalog = config.mapsUpstreamOrigin;
+                if (!catalog) {
+                    throw new workspacePreview.PreviewError("unavailable");
+                }
+                await loadCatalog(catalog); // don't write when Maps is already unavailable
+                const file = await workspacePreview.sendSaveMap(origin, target);
+                const maps = await loadCatalog(catalog);
+                const saved = maps.find(map => map.map_name === target.name && map.map_file === file && map.home_pose === null);
+                if (!saved) {
+                    throw new workspacePreview.PreviewError("unavailable");
+                }
+                return { map: saved };
+            },
+            queryRejected: true,
+            rejected: "A saved map already has that name.",
+            invalid: "A current Mapping scan is required."
         },
         navigation: {
             parse: workspacePreview.parseNavigationRequest,
@@ -456,6 +476,9 @@ function createApp(config, options) {
 
         try {
             telemetry = await workspacePreview.fetchTelemetry(config.workspacePreviewOrigin, query);
+            if (!config.mapsUpstreamOrigin) {
+                delete telemetry.mapSaveReady;
+            }
         } catch (error) {
             fail(res, ctx, 503, "unavailable");
             return;
@@ -583,6 +606,10 @@ function createApp(config, options) {
         "/api/workspace/plan": {
             methods: ["POST"],
             handler: workspaceAction("plan")
+        },
+        "/api/workspace/save-map": {
+            methods: ["POST"],
+            handler: workspaceAction("map_save")
         },
         "/api/workspace/navigation": {
             methods: ["POST"],

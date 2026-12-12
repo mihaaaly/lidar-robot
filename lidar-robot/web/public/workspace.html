@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="src/style.css?v=2">
+    <link rel="stylesheet" href="src/style.css?v=3">
     <style>
         /* Critical: hide the dashboard until the demo guard has run. */
         html.auth-pending body { visibility: hidden; }
@@ -109,6 +109,13 @@
                     <button class="btn" type="button" id="show-radar" aria-pressed="true">Radar</button>
                     <button class="btn" type="button" id="show-map" aria-pressed="false">Live Map</button>
                 </div>
+                <form class="workspace-view-tools map-save" id="map-save-form" hidden>
+                    <label for="map-save-name">Map name</label>
+                    <input id="map-save-name" type="text" placeholder="e.g. Robotics lab" maxlength="80" required>
+                    <button class="btn" id="map-save-button" type="submit" disabled>Save map</button>
+                    <a class="workspace-map-link" id="map-save-link" href="./" hidden>View saved maps</a>
+                    <p class="note" id="map-save-status" role="status" aria-atomic="true"></p>
+                </form>
                 <div class="radar-viewport" id="radar-viewport">
                     <svg id="radar-svg" viewBox="0 0 1024 640" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Illustrative LiDAR scan of a room with 720 measurement points, the robot at the origin and the closest object 1.21 metres away.">
                         <rect width="1024" height="640" fill="#11171B"></rect>
@@ -259,7 +266,11 @@
                         </svg>
                         <h2 id="navigation-title">Route Planning</h2>
                     </div>
-                    <p class="nav-description">Preview a route on the map loaded by the robot. Calculating a route does not move it.</p>
+                    <p class="nav-description">Preview a route on the robot's planning map. Calculating a route does not move it.</p>
+                    <div id="nav-source" class="nav-source" hidden>
+                        <p class="mono" id="nav-source-text">Route planning map: Live SLAM (default)</p>
+                        <button class="btn" id="nav-source-live" type="button" hidden>Use live SLAM</button>
+                    </div>
                     <div id="nav-destination" class="nav-destination" hidden>
                         <p class="mono" id="goal-coordinates">No selected destination.</p>
                         <button class="btn btn--wide" id="send-goal" type="button" disabled>Calculate route</button>
@@ -322,17 +333,17 @@
         </footer>
     </div>
     <script src="src/scan-points.js"></script>
-    <script src="src/workspace-manual-control.js"></script>
-    <script src="src/live-map.js"></script>
-    <script src="src/workspace-preview.js"></script>
+    <script src="src/workspace-manual-control.js?v=2"></script>
+    <script src="src/live-map.js?v=2"></script>
+    <script src="src/workspace-preview.js?v=3"></script>
     <script src="src/workspace-frames.js"></script>
     <script src="src/workspace-navigation.js"></script>
-    <script src="src/workspace-live.js?v=2"></script>
+    <script src="src/workspace-live.js?v=4"></script>
     <script src="src/app.js?v=2"></script>
     <script src="src/maps-data.js"></script>
-    <script src="src/map-storage.js"></script>
-    <script src="src/map-library.js"></script>
-    <script src="src/workspace-map.js?v=2"></script>
+    <script src="src/map-storage.js?v=2"></script>
+    <script src="src/map-library.js?v=2"></script>
+    <script src="src/workspace-map.js?v=3"></script>
 </body>
 </html>
 

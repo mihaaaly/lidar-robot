@@ -120,6 +120,17 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(self.store.update("/map", {"data": [0] * 300_000}))
         self.assertEqual(self.store.collect().revision, 0)
 
+    def test_dynamic_edges_survive_separate_publishers_but_expire_independently(self):
+        self.store.update("/tf", {"transforms": [LASER]})
+        self.clock.now += 1.5
+        self.store.update("/tf", {"transforms": [IMU]})
+        self.assertEqual(self.store.collect().messages[0]["msg"]["transforms"], [LASER, IMU])
+        self.clock.now += 0.6
+        self.assertEqual(self.store.get("/tf")["transforms"], [IMU])
+        self.store.reset()
+        self.store.update("/tf", {"transforms": [LASER]})
+        self.assertEqual(self.store.get("/tf")["transforms"], [LASER])
+
     def test_two_static_publishers_are_both_preserved(self):
         self.store.update("/tf_static", {"transforms": [LASER]})
         self.store.update("/tf_static", {"transforms": [IMU]})

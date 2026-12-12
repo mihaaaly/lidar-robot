@@ -65,7 +65,8 @@ npm run check     # syntax checks for the server, browser scripts and tests
 npm run typecheck # tsc -p . (checkJs, strictNullChecks) — needs tsc installed
 ```
 
-`npm run typecheck` is the only command that needs a tool outside Node: TypeScript
+The map-save integration test uses Python 3.10+ to run the real loopback preview
+with a simulated grid. It needs no ROS installation. Type checking uses TypeScript
 is installed transiently and **never** added to `package.json`, so the service stays
 dependency-free at runtime:
 
@@ -171,8 +172,10 @@ error and in the `X-Request-Id` response header.
 | `POST` | `/api/auth/login` | `{email,password,remember}` → `200 {user,expiresAt}`. |
 | `GET`/`HEAD` | `/api/auth/session` | `{authenticated:false}` or `{authenticated:true,user,expiresAt}`. |
 | `POST` | `/api/auth/logout` | `{}` (empty body allowed) → `200 {ok:true}`; idempotent. |
-| `GET` | `/api/maps` | Requires an active session. Returns `200 {maps:[{id,map_name,map_file,home_pose:{x,y,theta}}]}` (including an empty list), `401 authentication_required` or `503 unavailable`. |
+| `GET` | `/api/maps` | Requires an active session. Returns `200 {maps:[{id,map_name,map_file,home_pose}]}` (possibly an empty list; `home_pose` is `{x,y,theta}` or `null`), `401 authentication_required` or `503 unavailable`. |
 | `GET`/`POST` | `/api/workspace/manual-control` | Requires an active session. GET reports adapter status; POST accepts a bounded JSON command with an exact same-origin header. See [manual control](../docs/workspace-manual-control.md). |
+| `POST` | `/api/workspace/mode` | Authenticated mode switch. Use `{mode:"planning"}` for current SLAM or add `mapId` (catalog ID only) to localize on a saved map. Check telemetry for readiness. |
+| `POST` | `/api/workspace/save-map` | Requires an active session and the preview and catalog origins. Accepts `{name,epoch}` with no query. Returns `200 {map}` only after the current Mapping grid is saved and confirmed in the catalog; `409` name taken, `422` no savable grid, `503` unable to confirm. |
 | `POST` | `/api/workspace/navigation` | Requires an active session, an exact same-origin JSON request and `WORKSPACE_PREVIEW_ORIGIN`. Proxies only `{op:"start"|"keepalive"|"stop",...}` ticket operations to the isolated stationary Nav2 bench. No query string and no free-form motion fields. |
 
 For `/api/maps`, the Node service reads the raw Node-RED list at the configured

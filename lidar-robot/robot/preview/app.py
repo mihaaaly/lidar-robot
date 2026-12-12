@@ -1,9 +1,7 @@
 """Entry point: ``python3 -m preview --serial ... --map-yaml ...``.
 
-Configuration is command line only (the operator knows the deployment), and the
-only paths that reach a child process are these four flags - never anything from
-a request.  ``--help`` works without ROS: every ROS import in this package is
-lazy.
+Configuration is command line only. Requests cannot supply filesystem paths.
+``--help`` works without ROS: every ROS import in this package is lazy.
 """
 
 from __future__ import annotations
@@ -19,6 +17,7 @@ from pathlib import Path
 
 from . import modes
 from .api import Api, Server
+from .map_save import MapStore
 from .ros import Ros, RosUnavailable
 from .stationary_navigation import StationaryNavigation
 from .telemetry import Telemetry
@@ -43,6 +42,9 @@ class Config:
     plan_timeout: float = 11.0
     stop_timeout: float = 6.0
     stationary_navigation: bool = False
+    save_maps_dir: Path | None = None
+    maps_db: Path | None = None
+    live_planning: bool = False
 
     @property
     def ekf_params(self) -> Path:
@@ -80,11 +82,19 @@ def parse_args(argv: list[str] | None = None) -> Config:
                         help="loopback HTTP port (default: %(default)s)")
     parser.add_argument("--ros-domain-id", type=int, choices=(DEFAULT_DOMAIN_ID, 78),
                         default=DEFAULT_DOMAIN_ID, help="dedicated local ROS domain (default: %(default)s)")
+    parser.add_argument("--live-planning", action="store_true",
+                        help="plan on current SLAM by default, or localize on an explicit catalog map")
     parser.add_argument("--loopback-udp", action="store_true",
                         help="use the bundled Fast DDS loopback-only UDP profile")
     parser.add_argument("--stationary-navigation", action="store_true",
                         help="one NavigateToPose test with diagnostic-only output; disconnect motor power")
+    parser.add_argument("--save-maps-dir", type=Path, help="existing directory for web-saved map files")
+    parser.add_argument("--maps-db", type=Path, help="existing Node-RED SQLite map catalog")
     args = parser.parse_args(argv)
+    if (args.save_maps_dir is None) != (args.maps_db is None):
+        parser.error("--save-maps-dir and --maps-db must be configured together")
+    if args.live_planning and (args.map_yaml or args.stationary_navigation or not args.maps_db):
+        parser.error("--live-planning requires a catalog and excludes fixed map / stationary navigation")
     if args.stationary_navigation and not (args.serial and args.map_yaml and args.loopback_udp):
         parser.error("--stationary-navigation requires --serial, --map-yaml and --loopback-udp")
 
@@ -104,9 +114,14 @@ def parse_args(argv: list[str] | None = None) -> Config:
             parser.error(f"--map-yaml must be an existing .yaml/.yml file: {map_yaml}")
     if not 1 <= args.port <= 65535:
         parser.error("--port must be 1..65535")
+    save_dir, maps_db = (
+        (root / path.expanduser()).resolve() if path is not None else None
+        for path in (args.save_maps_dir, args.maps_db)
+    )
     return Config(robot_root=root, map_yaml=map_yaml, serial=args.serial,
                   port=args.port, domain_id=args.ros_domain_id, loopback_udp=args.loopback_udp,
-                  stationary_navigation=args.stationary_navigation)
+                  stationary_navigation=args.stationary_navigation, save_maps_dir=save_dir, maps_db=maps_db,
+                  live_planning=args.live_planning)
 
 
 def build(config: Config, spawnfn=None, log: logging.Logger | None = None):
@@ -137,7 +152,9 @@ def build(config: Config, spawnfn=None, log: logging.Logger | None = None):
     navigation = StationaryNavigation(telemetry, supervisor, backend) if backend is not None else None
     if navigation is not None:
         navigation.start_watchdog()
-    api = Api(config, telemetry, supervisor, ros, log=logging.getLogger("preview.api"), navigation=navigation)
+    map_store = MapStore(config.save_maps_dir, config.maps_db) if config.save_maps_dir and config.maps_db else None
+    api = Api(config, telemetry, supervisor, ros, log=logging.getLogger("preview.api"),
+              navigation=navigation, map_store=map_store)
     return api, supervisor, ros
 
 

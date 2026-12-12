@@ -4,7 +4,7 @@
    Integration tests for the stationary workspace preview API:
 
      GET  /api/workspace/telemetry?after=N&epoch=ID
-     POST /api/workspace/mode  { mode }
+     POST /api/workspace/mode  { mode } | { mode: "planning", mapId }
      POST /api/workspace/plan  { x, y }
 
    The loopback preview service is the inline fixture below: it records
@@ -26,6 +26,7 @@ const SESSION_MS = 60 * 60 * 1000;
 const REMEMBER_MS = 7 * 24 * 60 * 60 * 1000;
 const TELEMETRY_PATH = "/api/workspace/telemetry";
 const MODE_PATH = "/api/workspace/mode";
+const CATALOG_MAP_ID = "catalog-" + "a".repeat(64);
 const PLAN_PATH = "/api/workspace/plan";
 
 const UNAVAILABLE_MESSAGE = "Service unavailable.";
@@ -718,6 +719,73 @@ test("normalizes rejected and invalid mode replies to fixed errors", async funct
     });
 
     assertUnavailable(mismatchedResult);
+});
+
+test("forwards a planning mode with a catalog map id", async function (t) {
+    const workspace = await startWorkspace(t, function () {
+        return { json: { mode: "planning", mapId: CATALOG_MAP_ID, internal_debug: "do not leak" } };
+    });
+    const result = await request(workspace.ctx.base, MODE_PATH, {
+        headers: workspace.headers,
+        body: { mode: "planning", mapId: CATALOG_MAP_ID }
+    });
+
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.json, { mode: "planning" });
+    assert.equal(result.text.includes("internal_debug"), false);
+    assert.equal(result.text.includes("catalog-"), false, "a map id is never echoed");
+
+    const upstream = workspace.fixture.requests[0];
+
+    assert.equal(upstream.method, "POST");
+    assert.equal(upstream.pathname, "/mode");
+    assert.deepEqual(upstream.body, { mode: "planning", mapId: CATALOG_MAP_ID });
+    assert.equal(upstream.headers.cookie, undefined);
+});
+
+test("keeps the mode wire format unchanged when no map id is sent", async function (t) {
+    const workspace = await startWorkspace(t, function () {
+        return { json: { mode: "planning" } };
+    });
+    const result = await request(workspace.ctx.base, MODE_PATH, {
+        headers: workspace.headers,
+        body: { mode: "planning" }
+    });
+
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.json, { mode: "planning" });
+    assert.deepEqual(workspace.fixture.requests[0].body, { mode: "planning" });
+});
+
+test("rejects a map id unless it is a catalog id on a planning request", async function (t) {
+    const workspace = await startWorkspace(t, function () {
+        return { json: { mode: "planning" } };
+    });
+    const bodies = [
+        { mode: "idle", mapId: CATALOG_MAP_ID },
+        { mode: "mapping", mapId: CATALOG_MAP_ID },
+        { mode: "planning", mapId: "catalog-" + "A".repeat(64) },
+        { mode: "planning", mapId: "catalog-" + "a".repeat(63) },
+        { mode: "planning", mapId: "catalog-" + "a".repeat(65) },
+        { mode: "planning", mapId: "map-" + "a".repeat(64) },
+        { mode: "planning", mapId: "a".repeat(64) },
+        { mode: "planning", mapId: "" },
+        { mode: "planning", mapId: 1 },
+        { mode: "planning", mapId: null },
+        { mode: "planning", mapId: CATALOG_MAP_ID, extra: true }
+    ];
+
+    for (const body of bodies) {
+        const result = await request(workspace.ctx.base, MODE_PATH, {
+            headers: workspace.headers,
+            body: body
+        });
+
+        assert.equal(result.status, 400, JSON.stringify(body));
+        assert.equal(result.json.error.code, "bad_request", JSON.stringify(body));
+    }
+
+    assert.equal(workspace.fixture.requests.length, 0);
 });
 
 /* ------------------------------------------------------------ plan -- */

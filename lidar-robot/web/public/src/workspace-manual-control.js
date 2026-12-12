@@ -407,7 +407,14 @@
         if (!demo && !offline()) pollSoon(0);
     }
 
-    window.WorkspaceManualControl = { setDemoMode: setDemoMode };
+    /* True while the robot's manual-control adapter answers and nothing else
+       owns it: the preview then says "Preview only" instead of claiming the
+       drive is disabled. */
+    function isAvailable() {
+        return !demo && (ready || busy);
+    }
+
+    window.WorkspaceManualControl = { setDemoMode: setDemoMode, isAvailable: isAvailable };
     setDemoMode(window.Session && typeof window.Session.getDemoMode === "function"
         ? window.Session.getDemoMode()
         : true);

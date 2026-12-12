@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterable, NamedTuple
 
@@ -129,7 +130,11 @@ def commands(mode: str, config: Any, prefix_of=None, python: str = sys.executabl
     if not config.serial:
         raise ModeError("--serial is required for mapping and planning")
     _require(config.ekf_params)
-    if mode == "mapping":
+    if mode == "planning" and config.live_planning and config.map_yaml is None:
+        _require(config.slam_params)
+        _require(config.nav2_params)
+        rows = [*MODE_TABLE["mapping"], MODE_TABLE["planning"][-1]]
+    elif mode == "mapping":
         _require(config.slam_params)
     else:
         _require(config.nav2_params)
@@ -259,12 +264,15 @@ class Supervisor:
         self._cond = threading.Condition()
         self._mode, self._state = IDLE, IDLE
         self._pending: str | None = None
+        self._pending_map = None
+        self._selected = None
+        self._pending_id = self.planning_map_id = None
         self._closed = False
         self._procs: list[list[Any]] = []  # [role, proc, lifecycle, node, handle]
         self._thread = threading.Thread(target=self._run, name="preview-modes", daemon=True)
         self._thread.start()
 
-    def request(self, mode: str) -> bool:
+    def request(self, mode: str, *, map_yaml: Path | None = None, map_id: str | None = None) -> bool:
         """Queue ``mode``; ``False`` once the supervisor is closed."""
 
         if mode not in MODE_TABLE:
@@ -273,6 +281,8 @@ class Supervisor:
             if self._closed:
                 return False
             self._pending = mode
+            self._pending_map = map_yaml
+            self._pending_id = map_id
             self._cond.notify_all()
             return True
 
@@ -293,6 +303,8 @@ class Supervisor:
                     self._cond.wait(1.0)
                 mode, self._pending = self._pending, None
                 if mode is not None:
+                    self._selected, self._pending_map = self._pending_map, None
+                    self.planning_map_id, self._pending_id = self._pending_id, None
                     self._mode, self._state = mode, STARTING
             if self._closed:
                 break
@@ -306,8 +318,13 @@ class Supervisor:
         self._set(IDLE, IDLE)
 
     def _apply(self, mode: str) -> None:
-        stopped = self._stop()
-        self._telemetry.reset()  # new epoch: nothing survives a mode change
+        # Mapping -> live planning keeps the SLAM graph and the current pose.
+        extend = (mode == "planning" and self._config.live_planning and self._selected is None
+                  and any(p[0] == "slam" for p in self._procs)
+                  and all(p[1].poll() is None for p in self._procs))
+        stopped = extend or self._stop()
+        if not extend:
+            self._telemetry.reset()
         if not stopped:
             self._set(mode, ERROR)
             return
@@ -317,13 +334,32 @@ class Supervisor:
         try:
             if self._ros is None:
                 raise ModeError("ROS is unavailable")
-            plan = self._build(mode)
+            if self._selected is not None:
+                plan = commands(mode, replace(self._config, map_yaml=self._selected))
+            else:
+                plan = self._build(mode)
+            if extend:
+                running = {p[0] for p in self._procs}
+                plan = [cmd for cmd in plan if cmd.role not in running]
         except Exception as exc:
             self._log.error("mode %s: %s", mode, exc)
             self._fail(mode)
             return
         try:
-            self._launch(plan)
+            if self._selected is not None:
+                # Read the selected grid and scan before starting AMCL. Avoid an
+                # arbitrary origin estimate and never publish a motion goal.
+                from .localization import match_scan
+                split = next(i for i, cmd in enumerate(plan) if cmd.role == "amcl")
+                self._launch(plan[:split])
+                x, y, yaw = match_scan(self._telemetry.get("/map"), self._telemetry.get("/scan"),
+                                       self._telemetry.get("/tf_static"), self._check)
+                self._log.info("matched map pose x=%.3f y=%.3f yaw=%.3f", x, y, yaw)
+                plan[split].argv.extend(_p("set_initial_pose:=true", f"initial_pose.x:={x:.8f}",
+                                           f"initial_pose.y:={y:.8f}", f"initial_pose.yaw:={yaw:.8f}"))
+                plan = plan[split:]
+            if plan:
+                self._launch(plan)
         except _Superseded:
             self._log.info("mode %s superseded by a newer request", mode)
             self._stop()
@@ -337,6 +373,7 @@ class Supervisor:
         self._watch(mode)
 
     def _launch(self, plan: list[Command]) -> None:
+        first = len(self._procs)
         for command in plan:
             self._check()
             proc = self._spawn(command.argv, str(self._config.robot_root), child_env(self._config))
@@ -344,7 +381,7 @@ class Supervisor:
             self._log.info("started %s: %s", command.role, " ".join(command.argv))
         self._nap(self._settle)
         self._wait_for_topics(("/scan", "/odom", "/tf_static"))
-        for entry in self._procs:
+        for entry in self._procs[first:]:
             if not entry[2]:
                 continue
             self._check()

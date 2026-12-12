@@ -46,10 +46,13 @@ class ArgumentTests(unittest.TestCase):
             "--serial", self.config.serial,
             "--port", "1234",
             "--ros-domain-id", "78", "--loopback-udp",
+            "--save-maps-dir", "data/saved-maps", "--maps-db", "data/robot.db",
         ])
         self.assertEqual((config.port, config.domain_id, config.loopback_udp), (1234, 78, True))
         self.assertEqual(config.map_yaml, self.config.robot_root / "maps" / "test.yaml")
         self.assertEqual(config.serial, self.config.serial)
+        self.assertEqual(config.save_maps_dir, self.config.robot_root / "data" / "saved-maps")
+        self.assertEqual(config.maps_db, self.config.robot_root / "data" / "robot.db")
 
     def test_bad_values(self):
         for argv in (
@@ -59,6 +62,8 @@ class ArgumentTests(unittest.TestCase):
             ["--map-yaml", str(self.tmp / "missing.yaml")],
             ["--port", "0"],
             ["--ros-domain-id", "10"],
+            ["--maps-db", "data/robot.db"],
+            ["--save-maps-dir", "data/saved-maps"],
         ):
             with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
                 app.parse_args(argv)

@@ -495,7 +495,7 @@
         }
 
         els.contextName.textContent = map.name;
-        els.metaBase.textContent = map.baseCoordinates;
+        els.metaBase.textContent = map.baseCoordinates ?? "Not set";
         els.fileName.textContent = map.file.name;
 
         if (serverCatalog) {
@@ -528,7 +528,7 @@
     }
 
     function restoreSelection() {
-        var map = window.MapStorage.resolve(storage(), maps);
+        var map = window.MapStorage.resolveChosen(storage(), maps);
 
         return map ? map.id : null;
     }
@@ -711,7 +711,15 @@
         if (serverCatalog) {
             maps.sort(function (a, b) { return a.name.localeCompare(b.name); });
         }
-        state.selectedId = restoreSelection() || (maps.length ? maps[0].id : null);
+        /* No automatic selection: nothing is highlighted and the workspace
+           keeps planning on live SLAM until the operator picks a map. A
+           stored id the catalog no longer offers, and a record an older
+           deployment wrote by itself, are dropped as stale. */
+        var restored = restoreSelection();
+        if (!restored && serverCatalog && storage() && window.MapStorage.read(storage())) {
+            window.MapStorage.clear(storage());
+        }
+        state.selectedId = restored;
         els.libraryCount.textContent = pad2(maps.length) + " MAPS";
         els.countAll.textContent = String(maps.length);
         els.countRecent.textContent = String(maps.filter(function (map) { return map.recent; }).length);
@@ -725,7 +733,7 @@
             document.body.classList.add("has-catalog");
             els.librarySource.textContent = "Saved map metadata · No map preview";
             els.libraryNote.textContent = "Read-only catalog · Selecting a map does not send commands to a robot.";
-            els.contextNote.textContent = "Opens map details only. It does not switch the robot’s active map.";
+            els.contextNote.textContent = "Chosen map only. Route planning uses it; without a choice the workspace plans on live SLAM.";
             els.searchLabel.textContent = "Search maps by name or filename";
             els.search.placeholder = "Search maps by name or filename…";
             els.sort.value = "name";

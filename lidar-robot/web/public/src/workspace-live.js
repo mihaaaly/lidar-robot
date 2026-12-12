@@ -11,8 +11,10 @@
         var dom = {};
         for (var id of ["workspace-view-tools", "show-radar", "show-map", "preview-modes", "preview-status", "workspace-topic",
             "radar-svg", "radar-title", "view-origin", "map-route-legend", "live-map-view", "live-map-canvas", "live-map-message",
+            "map-save-form", "map-save-name", "map-save-button", "map-save-status", "map-save-link",
             "robot-telemetry", "robot-odom", "robot-pose", "robot-imu", "scale-value", "scale-unit", "zoom-in", "zoom-out",
-            "zoom-note", "zoom-title", "map-rotate", "nav-destination", "nav-note", "send-goal", "goal-coordinates"]) {
+            "zoom-note", "zoom-title", "map-rotate", "nav-destination", "nav-note", "send-goal", "goal-coordinates",
+            "nav-source", "nav-source-text", "nav-source-live"]) {
             dom[id] = document.getElementById(id);
         }
         var shell = document.querySelector("main.workspace");
@@ -29,6 +31,9 @@
         var modeNote = "";
         var switching = false;
         var calculating = false;
+        var savePending = false;
+        var saveNote = "";
+        var saveConfirmed = false;
         var generation = 0;
         var modeGeneration = 0;
         var zoomIndex = 2;
@@ -41,6 +46,12 @@
         var packetAt = 0;
         var mapRevision = 0;
         var mapEpoch = null;
+        /* Identity of the grid that is currently plotted; only used for a
+           planning map that carries no revision (live SLAM). */
+        var mapSignature = null;
+        /* Explicit catalog choice for Route planning; null means live SLAM,
+           which is the default and never needs a stored selection. */
+        var choice = null;
         var planTarget = null;
         var planEpoch = null;
         var planMapRevision = 0;
@@ -61,6 +72,88 @@
         function msgPose(msg) {
             var pose = msg && msg.pose && msg.pose.pose;
             return pose ? Frame.pose(pose.position, pose.orientation) : null;
+        }
+
+        /* ------------------------------------------------- map source --
+           Live SLAM is the default planning map: nothing has to be chosen
+           for Route planning to work. A catalog map is used only when the
+           operator explicitly selected one on Map Selection, and only in the
+           server-backed app - a demo/static map id can never leave the page. */
+        function storage() {
+            try { return window.localStorage; } catch (error) { return null; }
+        }
+        function serverCatalog() {
+            return Boolean(window.Session && typeof window.Session.hasBackend === "function" &&
+                window.Session.hasBackend());
+        }
+        function storedChoice() {
+            var selection = window.MapStorage && typeof window.MapStorage.chosen === "function"
+                ? window.MapStorage.chosen(storage()) : null;
+            if (!selection || !serverCatalog() || typeof window.MapStorage.isCatalogId !== "function" ||
+                !window.MapStorage.isCatalogId(selection.id)) {
+                return null;
+            }
+            var name = typeof selection.name === "string" && selection.name.trim() ? selection.name : "Saved map";
+            return { id: selection.id, name: name };
+        }
+        // Modes are shared across browsers; a local choice is not proof
+        // that this is the grid currently served by the robot.
+        function sourceMismatch() {
+            return mode === "planning" && packetInfo && packetInfo.planningMapId !== undefined &&
+                packetInfo.planningMapId !== (choice ? choice.id : null);
+        }
+        function sourceText() {
+            return choice ? "Route planning map: “" + choice.name + "”" :
+                "Route planning map: Live SLAM (default)";
+        }
+        function forgetChoice() {
+            if (window.MapStorage) { window.MapStorage.clear(storage()); }
+            choice = null;
+            if (window.WorkspaceMap && typeof window.WorkspaceMap.refresh === "function") {
+                window.WorkspaceMap.refresh();
+            }
+            schedule();
+        }
+        /* Adopt the stored choice, then check it against the catalog: an id
+           that no longer names a catalog map is stale and is dropped instead
+           of being sent to the robot. An unreachable catalog proves nothing,
+           so the choice survives a network error. */
+        async function refreshChoice() {
+            choice = storedChoice();
+            schedule();
+            if (!choice && serverCatalog() && window.MapStorage) {
+                /* A record this version did not write (an older deployment
+                   stored the first catalog map by itself) is dropped instead
+                   of being reused as a planning source. */
+                var stale = window.MapStorage.read(storage());
+                if (stale && !window.MapStorage.isChoice(stale)) { window.MapStorage.clear(storage()); }
+            }
+            if (!choice || !window.MapLibrary) { return; }
+            var wanted = choice.id;
+            var maps;
+            try {
+                maps = await window.MapLibrary.load();
+            } catch (error) {
+                return;
+            }
+            if (!choice || choice.id !== wanted) { return; }
+            var found = false;
+            for (var index = 0; index < (maps || []).length; index += 1) {
+                if (maps[index] && maps[index].id === wanted) { found = true; break; }
+            }
+            if (!found) { forgetChoice(); }
+        }
+
+        /* A live SLAM grid changes without a map revision. A different grid
+           may keep the destination and the plotted route only when the new
+           grid proves them still clear; anything else drops them rather than
+           leaving a route on a map it was not calculated for. */
+        function gridChangeSafe(msg, at) {
+            if (!selected) { return true; }
+            if (window.WorkspaceLiveMap.isFree(msg, selected.x, selected.y) !== true) { return false; }
+            if (!plan) { return true; }
+            var points = pathPoints(at);
+            return points.length > 0 && window.WorkspaceLiveMap.routeFree(msg, points.concat([selected]));
         }
 
         function localization(at) {
@@ -105,11 +198,46 @@
         /* The planner context independent of our own in-flight request, so a
            completed plan can be checked against the live map, pose and mode. */
         function planningReady(at) {
-            return packetInfo && ready() && mode === "planning" && !navigation.isActive() &&
+            return packetInfo && !sourceMismatch() && ready() && mode === "planning" && !navigation.isActive() &&
                 frameOf(map) === "map" && Boolean(localization(at)) &&
                 (!packetInfo.navigation || packetInfo.navigation.mapRevision === mapRevision);
         }
         function canPlan(at) { return !calculating && planningReady(at); }
+        function canSave() {
+            return enabled && !savePending && view === "map" && ready() && mode === "mapping" &&
+                packetInfo && packetInfo.mapSaveReady === true && now() - packetAt <= FRESH_MS && mapEpoch === packetInfo.epoch;
+        }
+
+        async function saveMap(event) {
+            event.preventDefault();
+            if (!canSave()) { return; }
+            var input = dom["map-save-name"];
+            var name = input.value.trim();
+            saveConfirmed = false;
+            if (!name || /[\u0000-\u001f\u007f-\u009f]/u.test(name)) {
+                saveNote = "Enter a valid map name.";
+                input.focus();
+                schedule();
+                return;
+            }
+            savePending = true;
+            saveNote = "Saving map…";
+            schedule();
+            try {
+                await preview.saveMap(name, packetInfo.epoch);
+                input.value = "";
+                saveNote = "Saved “" + name + "” to Maps.";
+                saveConfirmed = true;
+            } catch (error) {
+                saveNote = error.status === 409 ? "That map name is already in use. Choose another name." :
+                    error.status === 422 ? "No current scan to save. Wait for a fresh map in Mapping mode." :
+                    error.status === 401 ? "Session expired. Sign in again." :
+                    "Could not confirm the save. Check Maps before trying again.";
+            } finally {
+                savePending = false;
+                schedule();
+            }
+        }
         /* An active stationary test owns the target, the route and the mode:
            the buttons stay disabled until the action is finished. */
         function canSwitch() {
@@ -126,9 +254,20 @@
             if (state === "starting") {
                 return mode === "idle" ? "Stopping sensors…" : "Starting sensors. Leave the robot still while the IMU calibrates.";
             }
+            if (sourceMismatch()) { return "Different map active. Press Route planning to load your selection."; }
+            if (state === "error" && mode === "planning" && choice) {
+                return "Saved map unavailable or scan match uncertain. Check the LiDAR, retry or use Live SLAM.";
+            }
             if (state === "error") { return "The sensor stack did not start. Check the robot or retry the mode."; }
-            return mode === "idle" ? "Choose Mapping or Route planning to start sensors. Drive is disabled." :
-                MODE_LABELS[mode] + " · Drive disabled";
+            /* Manual driving has its own panel; calling the preview's drive
+               "disabled" there is misleading, so say what it really is. */
+            return mode === "idle" ? "Choose Route planning to preview a route. The preview never drives the robot." :
+                MODE_LABELS[mode] + (mode === "planning" || manualAvailable() ? " · Preview only" : " · Drive disabled");
+        }
+
+        function manualAvailable() {
+            var control = window.WorkspaceManualControl;
+            return Boolean(control && typeof control.isAvailable === "function" && control.isAvailable());
         }
 
         function invalidateTargets(reason) {
@@ -148,7 +287,8 @@
         function sessionKey() {
             var id = null;
             try {
-                var selection = window.MapStorage ? window.MapStorage.read(window.localStorage) : null;
+                var selection = window.MapStorage && typeof window.MapStorage.chosen === "function"
+                    ? window.MapStorage.chosen(window.localStorage) : null;
                 id = selection ? selection.id : null;
             } catch (error) {
                 id = null;
@@ -193,11 +333,22 @@
             for (var button of modeButtons) {
                 var current = button.dataset.previewMode === mode && service === "online";
                 button.setAttribute("aria-pressed", String(current));
-                button.disabled = !canSwitch() || (current && (state === "ready" || state === "idle"));
+                button.disabled = !canSwitch() || (current && !sourceMismatch() && (state === "ready" || state === "idle"));
             }
             text(dom["preview-status"], statusText());
+            dom["map-save-form"].hidden = view !== "map" || mode !== "mapping" ||
+                !packetInfo || typeof packetInfo.mapSaveReady !== "boolean";
+            var saveReady = canSave();
+            dom["map-save-button"].disabled = !saveReady;
+            dom["map-save-name"].readOnly = savePending;
+            dom["map-save-link"].hidden = !saveConfirmed;
+            text(dom["map-save-status"], saveNote || (saveReady ? "" : "Waiting for a fresh mapping scan…"));
             var planning = canPlan(at);
             dom["nav-destination"].hidden = service !== "online" || mode !== "planning";
+            dom["nav-source"].hidden = service !== "online";
+            text(dom["nav-source-text"], sourceText());
+            dom["nav-source-live"].hidden = !choice;
+            dom["nav-source-live"].disabled = !canSwitch();
             dom["send-goal"].disabled = !planning || !selected ||
                 window.WorkspaceLiveMap.isFree(map, selected.x, selected.y) !== true;
             text(dom["nav-note"], note || (mode !== "planning" ? "Select Route planning to calculate a path without moving the robot." :
@@ -255,6 +406,7 @@
             packetAt = 0;
             mapRevision = 0;
             mapEpoch = null;
+            mapSignature = null;
             planTarget = null;
             planEpoch = null;
             planMapRevision = 0;
@@ -283,6 +435,8 @@
             packetInfo = packet ? {
                 epoch: packet.epoch,
                 revision: packet.revision,
+                mapSaveReady: packet.mapSaveReady,
+                planningMapId: packet.planningMapId,
                 navigation: window.WorkspaceNavigation.block(packet.navigation)
             } : null;
             /* Freshness of the packet itself: a stalled stream has to end the
@@ -304,16 +458,27 @@
             var record = { msg: msg, at: at };
             if (topic === "/map" && frameOf(msg) && window.WorkspaceLiveMap.readMapInfo(msg)) {
                 /* Map identity comes from the navigation block of the same
-                   packet that delivered /map, never from a later packet. */
+                   packet that delivered /map, never from a later packet. A
+                   planning map without that block is live SLAM: it is
+                   republished continuously, so its identity is the grid
+                   content (an unchanged grid only updates header.stamp). */
                 var revision = packetInfo && packetInfo.navigation ? packetInfo.navigation.mapRevision : 0;
                 var epoch = packetInfo ? packetInfo.epoch : null;
-                // Without a revision, another planning grid is not known to
-                // be the one used by the outstanding or plotted route.
-                var unversionedPlan = mode === "planning" && !packetInfo.navigation;
-                if (map && (unversionedPlan || revision !== mapRevision || epoch !== mapEpoch || frameOf(map) !== frameOf(msg))) {
+                var signature = window.WorkspaceLiveMap.signature(msg);
+                var liveGrid = mode === "planning" && !(packetInfo && packetInfo.navigation);
+                var replaced;
+                if (liveGrid) {
+                    replaced = signature !== mapSignature && !gridChangeSafe(msg, at);
+                } else {
+                    // Without a revision, another planning grid is not known
+                    // to be the one used by the outstanding or plotted route.
+                    replaced = revision !== mapRevision || epoch !== mapEpoch;
+                }
+                if (map && (replaced || frameOf(map) !== frameOf(msg))) {
                     invalidateTargets("The map was replaced. Select the destination again.");
                 }
                 map = msg;
+                mapSignature = signature;
                 mapRevision = revision;
                 mapEpoch = epoch;
             } else if (topic === "/scan" && Array.isArray(msg.ranges) && Number.isFinite(msg.angle_min) &&
@@ -329,6 +494,13 @@
 
         async function setMode(next) {
             if (!canSwitch() || !Object.hasOwn(MODE_LABELS, next)) { return; }
+            /* Only an explicit catalog choice travels with Route planning;
+               the wire format stays { mode } for the live SLAM default. */
+            var mapId = null;
+            if (next === "planning") {
+                choice = storedChoice();
+                mapId = choice ? choice.id : null;
+            }
             clearData();
             switching = true;
             modeNote = "";
@@ -336,13 +508,15 @@
             reportConnection();
             schedule();
             try {
-                await preview.setMode(next);
+                await preview.setMode(next, mapId);
                 if (run !== modeGeneration) { return; }
                 mode = next;
                 state = "starting";
             } catch (error) {
                 if (run !== modeGeneration) { return; }
-                modeNote = error.status === 401 ? "Session expired. Sign in again." : "Could not switch modes. Check the robot and retry.";
+                modeNote = error.status === 401 ? "Session expired. Sign in again." :
+                    error.status === 422 ? "The robot cannot plan on that saved map. Use live SLAM or choose another map." :
+                    "Could not switch modes. Check the robot and retry.";
             } finally {
                 if (run === modeGeneration) {
                     switching = false;
@@ -363,6 +537,9 @@
             var target = { x: selected.x, y: selected.y };
             var requestEpoch = packetInfo ? packetInfo.epoch : null;
             var requestRevision = mapRevision;
+            /* The grid itself, so a live SLAM map that changed while the
+               planner was answering cannot make this route startable. */
+            var requestSignature = mapSignature;
             calculating = true;
             plan = null;
             planTarget = null;
@@ -374,7 +551,8 @@
                 if (frameOf(result) !== "map") { throw new Error("Invalid route frame"); }
                 var sameTarget = selected && selected.x === target.x && selected.y === target.y;
                 var sameMap = mapRevision === requestRevision &&
-                    (packetInfo ? packetInfo.epoch : null) === requestEpoch;
+                    (packetInfo ? packetInfo.epoch : null) === requestEpoch &&
+                    mapSignature === requestSignature;
                 /* Invalidation already explains a replaced map or session;
                    a lost pose needs its own message. */
                 var stillValid = sameTarget && sameMap && planningReady(now());
@@ -407,6 +585,7 @@
             shell.classList.add("is-live");
             for (var key of ["workspace-view-tools", "preview-modes", "robot-telemetry"]) { dom[key].hidden = false; }
             changeView("map");
+            refreshChoice();
             refresh = window.setInterval(schedule, 400);
             navigation.setLive(true);
             preview.start();
@@ -424,7 +603,7 @@
             window.clearInterval(refresh);
             if (animation !== null) { window.cancelAnimationFrame(animation); animation = null; }
             shell.classList.remove("is-live");
-            for (var key of ["workspace-view-tools", "preview-modes", "robot-telemetry", "nav-destination"]) { dom[key].hidden = true; }
+            for (var key of ["workspace-view-tools", "preview-modes", "robot-telemetry", "nav-destination", "nav-source", "map-save-form"]) { dom[key].hidden = true; }
             text(dom["nav-note"], "Live Mode is required to calculate a route.");
             changeView("radar");
         }
@@ -439,6 +618,7 @@
         for (var button of modeButtons) {
             button.addEventListener("click", function (event) { setMode(event.currentTarget.dataset.previewMode); });
         }
+        dom["map-save-form"].addEventListener("submit", saveMap);
         dom["show-map"].addEventListener("click", function () { changeView("map"); });
         dom["show-radar"].addEventListener("click", function () { changeView("radar"); });
         dom["map-rotate"].addEventListener("click", function () { rotation = (rotation + 90) % 360; schedule(); });
@@ -454,6 +634,13 @@
             schedule();
         });
         dom["send-goal"].addEventListener("click", calculate);
+        /* Drop the catalog choice and - if we are already planning on it -
+           ask the robot for Route planning again, now on live SLAM. */
+        dom["nav-source-live"].addEventListener("click", function () {
+            var replan = mode === "planning" && canSwitch();
+            forgetChoice();
+            if (replan) { setMode("planning"); }
+        });
         window.addEventListener("resize", schedule);
 
         return { start: start, stop: stop, zoom: zoom, isMap: function () { return view === "map"; } };

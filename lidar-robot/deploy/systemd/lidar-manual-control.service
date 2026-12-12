@@ -12,9 +12,13 @@ WorkingDirectory=/home/admin/lidar-robot/lidar-robot/robot
 RuntimeDirectory=lidar-manual-control
 RuntimeDirectoryMode=0700
 UMask=0077
-Environment=ROS_DOMAIN_ID=101 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+# Do not depend on Fast DDS shared memory removed by logind at logout.
+Environment=ROS_DOMAIN_ID=101 ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT
+Environment=RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+Environment=FASTRTPS_DEFAULT_PROFILES_FILE=/home/admin/lidar-robot/lidar-robot/robot/preview/fastdds-loopback.xml
+ExecStartPre=/usr/bin/test -r /home/admin/lidar-robot/lidar-robot/robot/preview/fastdds-loopback.xml
 Environment=ROS_HOME=/run/lidar-manual-control PYTHONDONTWRITEBYTECODE=1
-UnsetEnvironment=ROS_STATIC_PEERS ROS_LOCALHOST_ONLY
+UnsetEnvironment=ROS_STATIC_PEERS ROS_LOCALHOST_ONLY FASTDDS_BUILTIN_TRANSPORTS
 ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && exec /usr/bin/python3 -u manual_control.py --socket /run/lidar-manual-control/control.sock'
 Restart=on-failure
 RestartSec=3

@@ -62,7 +62,7 @@ Külön, régi bringup (nem fut a preview-val együtt)
 | DB | Tulajdonos | Táblák | Megjegyzés |
 | :-- | :-- | :-- | :-- |
 | `server/data/auth.db` | Node auth service | `users`, `sessions` | STRICT táblák, `PRAGMA user_version = 1` séma-kapu, WAL, 0600 fájl / 0700 könyvtár |
-| `robot/data/robot.db` | Node-RED | `maps(map_name, map_file, home_x, home_y, home_theta, is_active)`, `system_logs(level, source, message)` | Node-RED `sqlitedb` node-ok írják |
+| `robot/data/robot.db` | Node-RED és Workspace preview | `maps(map_name, map_file, home_x, home_y, home_theta, is_active)`, `system_logs(level, source, message)` | A Workspace mentés inaktív térképet ír; a katalógus a Node-RED-en át olvassa. A YAML–PGM párok a `robot/data/saved-maps/` könyvtárba kerülnek. |
 
 Mindkettő `.gitignore`-olt (`**/data/*.db*`); a `-wal`/`-shm` fájlok hiánya normális.
 

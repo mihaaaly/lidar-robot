@@ -129,6 +129,12 @@ test("Workspace hold-to-drive: real Chromium, auth service, Unix socket and adap
     await page.click("#send-goal");
     await page.waitForFunction(() => /No motion command was sent/.test(document.getElementById("nav-note").textContent));
     assert.equal(preview.plans.length, 1);
+    /* Manual driving is available here, so the preview never claims the drive
+       is disabled; Route planning is a preview and says so. */
+    assert.match(await page.locator("#preview-status").textContent(), /Route planning · Preview only/);
+    /* The map chosen on Map Selection is the visible planning source. */
+    assert.equal(await page.locator("#nav-source-live").isVisible(), true, "a catalog map is chosen: live SLAM stays switchable");
+    assert.match(await page.locator("#nav-source-text").textContent(), /Loading Dock/i);
     assert.deepEqual(robot.events, []);
     assert.equal(await forward.isEnabled(), true);
 

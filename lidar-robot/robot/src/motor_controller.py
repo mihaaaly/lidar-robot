@@ -144,6 +144,7 @@ class MotorController(Node):
 
         self.last_cmd_time = time.monotonic()
         self.is_moving = False
+        self.received_command = False
 
         self.subscription = self.create_subscription(
             Twist,
@@ -169,7 +170,11 @@ class MotorController(Node):
 
         self.set_motor(self.IN1, self.IN2, left_raw)
         self.set_motor(self.IN3, self.IN4, right_raw)
-        self.is_moving = (abs(left_raw) > 0.02 or abs(right_raw) > 0.02)
+        moving = abs(left_raw) > 0.02 or abs(right_raw) > 0.02
+        if not self.received_command or self.is_moving != moving:
+            self.get_logger().info('Manual output requested' if moving else 'Zero output requested')
+        self.received_command = True
+        self.is_moving = moving
 
     def set_motor(self, pin_fwd: int, pin_rev: int, norm_speed: float):
         norm_speed = max(min(norm_speed, 1.0), -1.0)

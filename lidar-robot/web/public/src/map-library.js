@@ -20,7 +20,7 @@
         if (!map || typeof map.id !== "string" || !map.id ||
                 typeof map.map_name !== "string" || !map.map_name.trim() ||
                 typeof map.map_file !== "string" || !map.map_file.trim() ||
-                !pose || ![pose.x, pose.y, pose.theta].every(Number.isFinite)) {
+                (pose !== null && (!pose || ![pose.x, pose.y, pose.theta].every(Number.isFinite)))) {
             throw catalogError("unavailable");
         }
 
@@ -28,7 +28,7 @@
             id: map.id,
             name: map.map_name,
             file: { name: map.map_file },
-            baseCoordinates: pose.x + " / " + pose.y + " m · θ " + pose.theta + " rad"
+            baseCoordinates: pose ? pose.x + " / " + pose.y + " m · θ " + pose.theta + " rad" : null
         };
     }
 

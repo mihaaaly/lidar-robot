@@ -9,7 +9,8 @@ User=admin
 WorkingDirectory=/home/admin/lidar-robot/lidar-robot/robot
 Environment=HOME=/home/admin
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && source /home/admin/lidar-robot/robot/install/local_setup.bash && exec /usr/bin/python3 -m preview --serial /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 --map-yaml maps/stationary-preview/map.yaml --ros-domain-id 78 --loopback-udp'
+ExecStartPre=/usr/bin/mkdir -p -m 0700 /home/admin/lidar-robot/lidar-robot/robot/data/saved-maps
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && source /home/admin/lidar-robot/robot/install/local_setup.bash && exec /usr/bin/python3 -m preview --serial /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 --live-planning --ros-domain-id 78 --loopback-udp --save-maps-dir data/saved-maps --maps-db data/robot.db'
 KillMode=mixed
 TimeoutStopSec=30s
 Restart=on-failure

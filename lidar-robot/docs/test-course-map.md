@@ -62,7 +62,8 @@ A `/map` egyetlen kiadója a `slam_toolbox` legyen (`nav_msgs/msg/OccupancyGrid`
 
 Ha nincs `Saved map:` sor, a mentés nincs igazolva. Tartsd együtt a két fájlt;
 a YAML `image` mezője a mellette lévő `map.pgm`-re mutasson. A mentett pár nem
-SLAM-munkamenet és nem kerül automatikusan a térképkatalógusba.
+SLAM-munkamenet és ez a parancssoros eljárás nem ír a térképkatalógusba.
+A katalógusba mentéshez használható a [Workspace gombja](workspace-live.md#élő-térkép-mentése).
 
 ## Elfogadás a Nav2-próba előtt
 

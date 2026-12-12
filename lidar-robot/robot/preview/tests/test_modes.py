@@ -25,6 +25,12 @@ class TableTests(unittest.TestCase):
     def build(self, mode):
         return modes.commands(mode, self.config, self.lookup, "/usr/bin/python3")
 
+    def test_live_planning_adds_planner_to_slam_without_fixed_grid_or_amcl(self):
+        from dataclasses import replace
+        config = replace(self.config, live_planning=True, map_yaml=None)
+        roles = [cmd.role for cmd in modes.commands("planning", config, self.lookup)]
+        self.assertEqual(roles, [cmd.role for cmd in self.build("mapping")] + ["planner_server"])
+
     def test_modes_are_finite(self):
         self.assertEqual(modes.MODES, ("idle", "mapping", "planning"))
         self.assertEqual(set(modes.MODE_TABLE), set(modes.MODES))

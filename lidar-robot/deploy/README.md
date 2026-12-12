@@ -1,5 +1,32 @@
 # Deploy és indítás a Raspberry-n
 
+## A telepített pi5-ros használata
+
+Bekapcsolás után ugyanarról a megbízható hálózatról nyisd meg a
+[webfelületet](http://pi5-ros.local:8080/), majd jelentkezz be. A Workspace-ben
+kapcsold be a **Live Mode**-ot. A **Manual Control** panelen várd meg a **Ready**
+jelzést. A **Mapping** indítja a LiDAR-t és a SLAM-ot, a **Sensors off** leállítja
+őket. A rendszer bekapcsoláskor szándékosan `idle`, nem indul mozgás.
+A **Route planning** alapból az aktuális SLAM-térképpel számol. A térképválasztón
+kijelölt mentett pályán a LiDAR-mérésből becsli az AMCL kezdőpózt. Nincs
+automatikus útvonalkövetés. A közös akkumulátor a LiDAR-t is táplálja.
+
+A pi5-ros integrált profilja **a lentebbi különálló próbák helyett** a
+`lidar-auth.service.d/workspace.conf` kiegészítést használja. Az auth indítja
+az előnézetet (ROS 78), a Node-RED-et és a kézi adaptert (ROS 101), az adapter
+pedig a motorvezérlőt. Mindkét ROS-domain a Fast DDS helyi UDP-profilját
+használja, hogy az SSH-kijelentkezés ne törölje a kommunikációhoz szükséges
+erőforrásokat. A `--live-planning` profilhoz python3-numpy szükséges. A régi `robot-bringup` maradjon letiltva. A Pi-n a
+`robot/data/robot.db` szimbolikus link a Node-RED meglévő
+`/home/admin/lidar-robot/robot/data/robot.db` fájljára; mentéskor ezt is mentsd.
+
+Frissítés csak mentés után, fizikailag lekapcsolt motortáppal: az `admin`
+felhasználó egy külön előkészített kiadási könyvtárból futtathatja a
+`bash deploy/activate-workspace.sh --motor-power-off` parancsot. Ez a már
+konfigurált pi5-ros gépre készült, nem üres rendszerre. A `curl` az indulás
+alatt ismételhet. Ellenőrizd a kézi **Ready** jelzést is; a működő weboldal
+önmagában nem igazolja a motorvezérlő indulását.
+
 Minden parancsot abból a mappából futtass, ahol a `robot/`, `web/`, `deploy/`,
 `server/` mappák vannak, vagyis:
 
@@ -261,6 +288,22 @@ alatt. A preview nem indít rosbridge-et, Foxglove-ot, motorvezérlőt vagy
    hány kiadót észlelt az előnézet. A ROS végrehajtószál váratlan hibája
    külön naplóbejegyzést kap.
 
+### Webes térképmentés
+
+A unit a `--save-maps-dir data/saved-maps` könyvtárba menti a YAML–PGM párokat,
+és a `--maps-db data/robot.db` adatbázisba írja a bejegyzéseket. A két beállítás együtt
+kapcsolja be a mentést; saját telepítésnél a könyvtárnak előre léteznie kell.
+A fájlok és a katalógus mentését együtt kezeld. A preview felhasználójának
+írási jog kell mindkét helyhez (az SQLite könyvtárához is).
+
+A Pi-n telepítés előtt ellenőrizd, hogy a Node-RED **ugyanazt** a `robot.db`-t
+olvassa, és a `maps` tábla `home_x`, `home_y`, `home_theta` mezői felvehetnek
+`NULL`-t (`sqlite3 /abszolút/út/robot.db 'PRAGMA table_info(maps);'`). A fenti
+alapséma ezt engedi; meglévő adatbázist a preview nem migrál. A webes
+mentéshez a 4. pontban szereplő mindkét origin szükséges. A Mapping mód a
+mentéshez legfeljebb 15 másodperces térképmintát használ (a Jazzy minta
+`map_update_interval` értéke 5 másodperc).
+
 **Visszaállítás:** állítsd le a `lidar-workspace-preview.service`-t. Távolítsd
 el a hozzáadott `WORKSPACE_PREVIEW_ORIGIN` sort, állítsd vissza a mentett
 web/backend kódot, és indítsd újra a `lidar-auth.service`-t. Ehhez az auth DB-t
@@ -408,7 +451,7 @@ Teszt:
 
 ---
 
-## Összefoglaló sorrend
+## Régi, különálló bringup sorrendje (nem az integrált pi5-ros profil)
 
 1. Web UI auth service (ajánlott):
    `sudo systemctl disable --now webui.service` +

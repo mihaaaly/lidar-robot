@@ -21,7 +21,7 @@ const https = require("node:https");
      so unknown upstream keys never reach the browser.
 
    The internal API uses the same paths as the browser ones minus the
-   /api/workspace prefix: /telemetry, /mode, /plan and /navigation.
+   /api/workspace prefix: /telemetry, /mode, /plan, /navigation and /save-map.
 
    /navigation is the one command with a hard 1 s deadline: the browser
    re-sends it as a keepalive, so a slow reply is worse than a 503.
@@ -62,6 +62,10 @@ const NAVIGATION_OPS = ["start", "keepalive", "stop"];
    the robot-side 16-character lowercase hex Telemetry epoch. */
 const NAVIGATION_ID_PATTERN = /^[0-9a-f]{32}$/;
 const NAVIGATION_EPOCH_PATTERN = /^[0-9a-f]{16}$/;
+
+/* Catalog map ids are opaque "catalog-" + sha256(map name) hex strings
+   built by lib/maps.js. They name a map, never a file or a path. */
+const MAP_ID_PATTERN = /^catalog-[0-9a-f]{64}$/;
 
 /* Read-only topics the workspace page may display. Anything else, and
    anything that could command the robot, is rejected upstream. */
@@ -181,19 +185,46 @@ function telemetryPath(query) {
     return suffix ? "/telemetry?" + suffix : "/telemetry";
 }
 
-/* POST /api/workspace/mode accepts exactly { mode }. */
+/* POST /api/workspace/mode accepts exactly one of two shapes:
+
+     { mode }
+     { mode: "planning", mapId: "catalog-<sha256>" }
+
+   A map id is only meaningful for planning, and it stays an opaque
+   catalog id: no filename, no path and no extra key ever crosses the
+   boundary. Without mapId the wire format is exactly what it was. The
+   robot re-checks the id against its own map database. */
 function parseModeRequest(body) {
     if (!isPlainObject(body)) {
         return null;
     }
 
-    const keys = Object.keys(body);
+    if (hasExactKeys(body, ["mode"])) {
+        if (MODES.indexOf(body.mode) === -1) {
+            return null;
+        }
 
-    if (keys.length !== 1 || keys[0] !== "mode" || MODES.indexOf(body.mode) === -1) {
+        return { mode: body.mode };
+    }
+
+    if (!hasExactKeys(body, ["mode", "mapId"]) || body.mode !== "planning" ||
+        typeof body.mapId !== "string" || !MAP_ID_PATTERN.test(body.mapId)) {
         return null;
     }
 
-    return { mode: body.mode };
+    return { mode: "planning", mapId: body.mapId };
+}
+
+/* Save only the current mapping epoch. The display name is not a path. */
+function parseSaveMapRequest(body) {
+    if (!isPlainObject(body) || !hasExactKeys(body, ["name", "epoch"]) ||
+        typeof body.name !== "string" || body.name !== body.name.trim() ||
+        !body.name || [...body.name].length > 80 || /[\u0000-\u001f\u007f-\u009f]|\p{Cs}/u.test(body.name) ||
+        typeof body.epoch !== "string" || !EPOCH_PATTERN.test(body.epoch)) {
+        return null;
+    }
+
+    return { name: body.name, epoch: body.epoch };
 }
 
 /* POST /api/workspace/plan accepts exactly { x, y }: two finite metres
@@ -399,6 +430,13 @@ function normalizeTelemetry(body) {
     if (body.navigation !== undefined) {
         telemetry.navigation = normalizeNavigationTelemetry(body.navigation);
     }
+    if (body.mode === "planning" && (body.planningMapId === null ||
+        (typeof body.planningMapId === "string" && MAP_ID_PATTERN.test(body.planningMapId)))) {
+        telemetry.planningMapId = body.planningMapId;
+    }
+    if (typeof body.mapSaveReady === "boolean") {
+        telemetry.mapSaveReady = body.mapSaveReady;
+    }
 
     return telemetry;
 }
@@ -513,17 +551,22 @@ async function fetchTelemetry(origin, query) {
     return normalizeTelemetry(body);
 }
 
-async function sendMode(origin, mode) {
+/* target is the parsed request: { mode } or { mode, mapId }. The payload
+   is rebuilt here, so a map id only travels when the client sent one. */
+async function sendMode(origin, target) {
+    const payload = target.mapId === undefined
+        ? { mode: target.mode }
+        : { mode: target.mode, mapId: target.mapId };
     const body = await requestJson(
         origin,
         "POST",
         "/mode",
-        { mode: mode },
+        payload,
         COMMAND_TIMEOUT_MS,
         COMMAND_LIMIT_BYTES
     );
 
-    return normalizeModeReply(body, mode);
+    return normalizeModeReply(body, target.mode);
 }
 
 async function sendNavigation(origin, target) {
@@ -537,6 +580,14 @@ async function sendNavigation(origin, target) {
     );
 
     return normalizeNavigationReply(body);
+}
+
+async function sendSaveMap(origin, target) {
+    const body = await requestJson(origin, "POST", "/save-map", target, 5000, 4096);
+    if (!isPlainObject(body) || typeof body.map_file !== "string" || !/^map-[a-z0-9_]{1,32}\.yaml$/.test(body.map_file)) {
+        throw new PreviewError("unavailable");
+    }
+    return body.map_file;
 }
 
 async function sendPlan(origin, target) {
@@ -574,8 +625,10 @@ module.exports = {
     parseModeRequest,
     parseNavigationRequest,
     parsePlanRequest,
+    parseSaveMapRequest,
     parseTelemetryQuery,
     sendMode,
     sendNavigation,
-    sendPlan
+    sendPlan,
+    sendSaveMap
 };

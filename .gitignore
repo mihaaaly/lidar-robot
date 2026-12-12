@@ -1,6 +1,7 @@
 # Local SQLite databases (auth + robot)
 **/server/data/*.db*
 **/robot/data/*.db*
+**/robot/data/saved-maps/
 
 # Secrets / local environment
 .env

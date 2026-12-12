@@ -93,7 +93,7 @@ The following are project goals; the [roadmap](lidar-robot/docs/project/ROADMAP.
 - [Manual Control](lidar-robot/docs/workspace-manual-control.md) is a separate authenticated hold-to-drive path with a robot-side watchdog. The Workspace does not drive planned routes or call the legacy Go Home flow.
 - An [opt-in stationary Nav2 test](lidar-robot/docs/workspace-live.md#nav2-próba-lekapcsolt-motortáppal) exercises goal acceptance and cancellation with motor power disconnected. Controller output is diagnostic only.
 - No-go zone editor (publishing keepout masks) — planned
-- Map selector — read-only catalog in server mode, bundled sample maps in static demo mode
+- Map selector — robot catalog in server mode, bundled sample maps in static demo mode. The Workspace can [save an active SLAM map](lidar-robot/docs/workspace-live.md#élő-térkép-mentése) to the catalog without switching the planning map.
 
 **5. Database Diagram**
 

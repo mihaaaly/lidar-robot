@@ -12,10 +12,10 @@
      create(canvas) -> { draw(frame), pick(clientX, clientY), isFree(x, y) }
      isFree(map, x, y) -> true | false | null   (raw map, tri-state; helpers:
      quaternionYaw, readMapInfo, cellValue, isNavigableValue, mapPointToCell,
-     cellCenter, gridExtent, scanPointsInMap, createView, mapToScreen,
-     screenToMap). true = mapped and free, false = mapped but not navigable
-     (occupied or unknown), null = undecidable. `pick` uses it, so clicks and
-     programmatic goal checks always agree.
+     cellCenter, gridExtent, scanPointsInMap, signature, routeFree, createView,
+     mapToScreen, screenToMap). true = mapped and free, false = mapped but not
+     navigable (occupied or unknown), null = undecidable. `pick` uses it, so
+     clicks and programmatic goal checks always agree.
    ------------------------------------------------------------------ */
 (function (window) {
     "use strict";
@@ -98,6 +98,47 @@
         var info = readMapInfo(map);
         var cell = info && mapPointToCell(info, num(x, NaN), num(y, NaN));
         return cell ? isNavigableValue(cellValue(info, cell.u, cell.v)) : null;
+    }
+
+    /* Identity of a grid: geometry plus the occupancy payload. A live SLAM
+       publisher republishes the same grid at ~1 Hz with a new header.stamp
+       only, so an identical grid must hash the same and never count as a
+       replaced map. Returns null for a grid that cannot be drawn. */
+    function signature(map) {
+        var info = readMapInfo(map);
+        if (!info) { return null; }
+        var data = map.data, size = info.width * info.height, hash = 0x811c9dc5, i, value;
+        for (i = 0; i < size; i += 1) {
+            value = num(data[i], -1);
+            hash ^= (value | 0) & 0xff;
+            hash = Math.imul(hash, 0x01000193);
+        }
+        return [info.resolution, info.width, info.height, info.originX, info.originY,
+            info.originYaw, (hash >>> 0).toString(16)].join("|");
+    }
+
+    /* True when every cell under the map-frame polyline `points` is mapped
+       and free on `map`. Segments are sampled at half a cell, so a route
+       cannot step over an occupied cell, and one unknown cell is enough to
+       answer false: a changed grid only keeps a route when it is provably
+       still clear. */
+    function routeFree(map, points) {
+        var info = readMapInfo(map);
+        if (!info || !Array.isArray(points) || points.length === 0) { return false; }
+        var from = toPoint(points[0]), to, steps, k, x, y, i;
+        if (!from || isFree(map, from.x, from.y) !== true) { return false; }
+        for (i = 1; i < points.length; i += 1) {
+            to = toPoint(points[i]);
+            if (!to) { return false; }
+            steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / (info.resolution / 2));
+            for (k = 1; k <= steps; k += 1) {
+                x = from.x + (to.x - from.x) * (k / steps);
+                y = from.y + (to.y - from.y) * (k / steps);
+                if (isFree(map, x, y) !== true) { return false; }
+            }
+            from = to;
+        }
+        return true;
     }
 
     /* Map point -> grid cell: undo the origin yaw; raster row 0 = lowest y. */
@@ -393,7 +434,7 @@
         create: create, isFree: isFree, quaternionYaw: quaternionYaw,
         readMapInfo: readMapInfo, cellValue: cellValue, isNavigableValue: isNavigableValue,
         mapPointToCell: mapPointToCell, cellCenter: cellCenter, gridExtent: gridExtent,
-        scanPointsInMap: scanPointsInMap, createView: createView,
-        mapToScreen: mapToScreen, screenToMap: screenToMap
+        scanPointsInMap: scanPointsInMap, signature: signature, routeFree: routeFree,
+        createView: createView, mapToScreen: mapToScreen, screenToMap: screenToMap
     };
 })(window);

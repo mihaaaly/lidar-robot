@@ -59,6 +59,8 @@ név szerint rendezett, és név vagy fájlnév alapján kereshető. Csak a forr
 név, fájlnév és bázispont jelenik meg; nincs geometria, terület, dátum vagy `Recent`.
 A betöltésnek, az üres listának és a hibának külön állapota van. Forráshibánál a
 **Retry**, lejárt sessionnél a **Sign in** használható; nincs visszaesés demóra.
+A [Workspace-ben mentett térképek](workspace-live.md#élő-térkép-mentése) ugyanitt
+jelennek meg; amíg nincs bázispont, a panel **Not set** értéket mutat.
 A fájlok megnyitása/importja és a robot aktív térképének átállítása nincs bekötve.
 
 Külön statikus hosztingnál a négy mintatérkép és az alább leírt demóinterakciók
@@ -120,13 +122,13 @@ window.MAP_LIBRARY = {
 | Open in Sensor Workspace | Navigálás a `workspace.html`-re csak érvényes, sikeresen mentett `lidar.map` választással (mindkét módban) |
 | Sign out | `Session.logout()` → session/hint törlés → `auth.html#/auth` |
 | Szenzormód | A statikus demó mindig mintát mutat, élő kapcsoló nélkül. |
-| Betöltés | a korábbi `lidar.map` visszaolvasása; ha nincs/nem érvényes: `MAP-001` |
+| Betöltés | csak a kifejezett választás marad meg; enélkül nincs előre kijelölt térkép |
 
 A kiválasztás sémája:
 
 ```js
 // localStorage["lidar.map"]
-{ "id": "MAP-001", "name": "Robotics lab", "at": 1730000000000 }
+{ "v": 2, "id": "MAP-001", "name": "Robotics lab", "at": 1730000000000 }
 ```
 
 A sémát egyetlen hely olvassa és írja: a `src/map-storage.js` `window.MapStorage`
@@ -144,7 +146,7 @@ A `workspace.html` page-context sávja (a `Sensor Workspace` cím jobb oldalán)
 
 | Elem | Forrás | Üres / érvénytelen állapot |
 | :-- | :-- | :-- |
-| név | `map.name` | `No map selected` |
+| név | `map.name` | `Live SLAM (default)` |
 | azonosító (csak demóban) | `map.id` (mono) | üres, a CSS `:empty` rejti |
 | részletek | `map.dimensions + " · base " + map.baseCoordinates` | üres, a CSS `:empty` rejti |
 | link | `href="./"` (a `/` térképválasztó), felirata `Change map` | felirata `Choose map` |
@@ -154,8 +156,9 @@ A `workspace.html` page-context sávja (a `Sensor Workspace` cím jobb oldalán)
 - A betöltés és a forráshiba külön állapot (`loading`, `error`), a lejárt session
   `signed-out`. A szerveroldali oldalkapu változatlan.
 - A [Workspace Live Map](workspace-live.md) a robot által publikált `/map`-ot
-  mutatja, nem a katalógusban kijelölt térképfájlt. A böngészőbeli választás
-  nem váltja át a robot térképét, és nem módosítja a Nav2 hazatérési célját.
+  mutatja. A Route planning indításakor a kiválasztott szerveroldali térképet
+  a robot tölti be, a LiDAR alapján lokalizál. A **Use live SLAM** törli a
+  választást. A puszta kijelölés nem indít ROS-módot vagy mozgást.
 
 ---
 

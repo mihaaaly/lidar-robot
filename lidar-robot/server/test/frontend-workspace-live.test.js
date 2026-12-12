@@ -504,3 +504,51 @@ test("live-map: draw/pick round-trip the projection and refuse bad cells", funct
     live.draw({ map: grid({ width: 40, height: 40, resolution: 0.1, fill: -1 }), pose: ROBOT, zoom: 1, rotation: 0 });
     assert.equal(live.pick(200, 200), null, "unknown is not free");
 });
+
+test("live-map: an identical grid keeps its signature, a different one does not", function () {
+    const signature = WorkspaceLiveMap.signature;
+    const base = grid({ width: 4, height: 3, resolution: 0.5 });
+    /* A live SLAM publisher re-stamps the same grid; the stamp is not identity. */
+    const restamped = Object.assign({}, base, { header: { frame_id: "map", stamp: { sec: 7, nanosec: 3 } } });
+    assert.equal(signature(null), null, "no grid has no identity");
+    assert.equal(signature({}), null, "an unusable grid has no identity");
+    const identity = signature(base);
+    assert.equal(typeof identity, "string");
+    assert.equal(signature(restamped), identity, "same grid, new header stamp");
+    assert.notEqual(signature(grid({ width: 4, height: 3, resolution: 0.5, originX: 0.5 })), identity, "moved origin");
+    assert.notEqual(signature(grid({ width: 4, height: 3, resolution: 0.5, originYaw: 0.2 })), identity, "rotated origin");
+    assert.notEqual(signature(grid({ width: 5, height: 3, resolution: 0.5 })), identity, "resized grid");
+    assert.notEqual(signature(grid({ width: 4, height: 3, resolution: 0.25 })), identity, "different resolution");
+    /* One occupied cell anywhere is a different grid. */
+    const occupied = new Array(12).fill(0);
+    occupied[7] = 100;
+    assert.notEqual(signature(grid({ width: 4, height: 3, resolution: 0.5, data: occupied })), identity);
+});
+
+test("live-map: routeFree needs every crossed cell mapped and free", function () {
+    const routeFree = WorkspaceLiveMap.routeFree;
+    /* 40 x 40 cells at 0.1 m: a free 4 m x 4 m grid from (0, 0). */
+    const free = grid({ width: 40, height: 40, resolution: 0.1 });
+    const route = [{ x: 0.5, y: 0.5 }, { x: 3.5, y: 0.5 }];
+    assert.equal(routeFree(free, route), true);
+    assert.equal(routeFree(free, [route[0]]), true, "a single point is its own corridor");
+    assert.equal(routeFree(free, []), false);
+    assert.equal(routeFree(free, null), false);
+    assert.equal(routeFree(null, route), false);
+    assert.equal(routeFree(free, [route[0], null]), false, "a missing point is not a route");
+    assert.equal(routeFree(free, [{ x: 0.5, y: 0.5 }, { x: 9, y: 9 }]), false, "outside the grid");
+    assert.equal(routeFree(free, [{ x: -1, y: 0.5 }]), false, "outside start");
+    /* A single occupied cell in the middle of a long segment is enough:
+       segments are sampled at half a cell, so nothing is stepped over. */
+    const data = new Array(1600).fill(0);
+    data[5 * 40 + 20] = 100;
+    assert.equal(routeFree(grid({ width: 40, height: 40, resolution: 0.1, data }), route), false);
+    data[5 * 40 + 20] = 0;
+    assert.equal(routeFree(grid({ width: 40, height: 40, resolution: 0.1, data }), route), true);
+    /* Unknown (-1) is not free either. */
+    data[5 * 40 + 20] = -1;
+    assert.equal(routeFree(grid({ width: 40, height: 40, resolution: 0.1, data }), route), false);
+    /* A route that leaves the mapped area is never "demonstrably safe". */
+    const small = grid({ width: 10, height: 10, resolution: 0.1 });
+    assert.equal(routeFree(small, route), false);
+});

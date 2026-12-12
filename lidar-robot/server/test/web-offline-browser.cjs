@@ -77,11 +77,15 @@ test("auth, map catalog, offline workspace and static demo stay distinct without
 
     const savedMaps = page.getByRole("listbox").getByRole("option");
     await savedMaps.first().waitFor();
+    /* No automatic selection: nothing is chosen until the operator picks. */
+    assert.equal(await page.locator('[role="option"][aria-selected="true"]').count(), 0);
+    assert.equal(await page.locator("#open-workspace").isDisabled(), true);
     await page.fill("#map-search", "north wing");
     assert.equal(await savedMaps.count(), 1);
     await page.click("#view-list");
     assert.equal(await page.locator("#view-list").getAttribute("aria-pressed"), "true");
     await page.getByRole("option", { name: /North Wing/ }).press("Enter");
+    assert.equal(await page.locator("#open-workspace").isDisabled(), false);
     await page.click("#open-workspace");
     await page.getByText("Lab 2 / North Wing", { exact: true }).waitFor();
     await page.reload();
@@ -116,6 +120,8 @@ test("auth, map catalog, offline workspace and static demo stay distinct without
     await demoMaps.first().waitFor();
     assert.equal(await demoMaps.count(), 4);
     assert.equal(await page.locator("#mode-toggle").isHidden(), true);
+    /* The demo library also waits for an explicit click. */
+    await demoMaps.first().click();
     await page.click("#open-workspace");
     await page.waitForFunction(() => document.getElementById("point-count").textContent === "720");
     assert.equal(await page.locator("#mode-toggle").isHidden(), true);

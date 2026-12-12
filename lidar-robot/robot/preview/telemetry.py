@@ -132,6 +132,7 @@ class Telemetry:
         self._epoch = secrets.token_hex(8)
         self._revision = 0
         self._latest: dict[str, tuple[int, float, dict]] = {}
+        self._dynamic = {}
         self._static: dict[tuple[str, str], dict] = {}
 
     def reset(self) -> str:
@@ -142,6 +143,7 @@ class Telemetry:
             self._revision = 0
             self._latest.clear()
             self._static.clear()
+            self._dynamic.clear()
             return self._epoch
 
     def update(self, topic: str, message: Any, now: float | None = None) -> bool:
@@ -154,6 +156,20 @@ class Telemetry:
             return False
         stamp = self._clock() if now is None else now
         with self._lock:
+            if topic == "/tf":
+                # AMCL (map -> odom) and EKF (odom -> base) publish separately.
+                # Never refresh one edge's lifetime with another edge's update.
+                self._dynamic = {k: v for k, v in self._dynamic.items()
+                                 if self._fresh(topic, v[0], stamp)}
+                for edge in data.get("transforms", []):
+                    if not isinstance(edge, dict) or not isinstance(edge.get("header"), dict):
+                        continue
+                    key = (edge["header"].get("frame_id"), edge.get("child_frame_id"))
+                    if all(isinstance(s, str) and s for s in key) and (
+                            key in self._dynamic or len(self._dynamic) < MAX_TF_TRANSFORMS):
+                        self._dynamic[key] = (stamp, edge)
+                if self._dynamic:
+                    data = {"transforms": [v[1] for v in self._dynamic.values()]}
             if topic == "/tf_static":
                 data = self._merge_static(data)
                 if data is None:
@@ -191,14 +207,22 @@ class Telemetry:
             entry = self._latest.get(topic)
             if entry is None or not self._fresh(topic, entry[1], self._clock()):
                 return None
-            return entry[2]
+            return self._sample(topic, entry, self._clock())
 
-    def map_sample(self) -> tuple[str, int, dict | None]:
+    def _sample(self, topic, entry, now):
+        if topic == "/tf" and self._dynamic:
+            return {"transforms": [edge for stamp, edge in self._dynamic.values()
+                                   if self._fresh(topic, stamp, now)]}
+        return entry[2]
+
+    def map_sample(self, max_age: float | None = None) -> tuple[str, int, dict | None]:
         """Return the exact map identity and sample under one lock."""
 
         with self._lock:
             entry = self._latest.get("/map")
-            return (self._epoch, entry[0], entry[2]) if entry else (self._epoch, 0, None)
+            if entry is None or (max_age is not None and not 0 <= self._clock() - entry[1] <= max_age):
+                return self._epoch, 0, None
+            return self._epoch, entry[0], entry[2]
 
     def collect(
         self, after: int = 0, epoch: str | None = None, now: float | None = None
@@ -216,7 +240,7 @@ class Telemetry:
                     continue
                 if not self._fresh(topic, entry[1], stamp):
                     continue
-                messages.append({"topic": topic, "msg": entry[2]})
+                messages.append({"topic": topic, "msg": self._sample(topic, entry, stamp)})
             map_entry = self._latest.get("/map")
             return Snapshot(self._epoch, self._revision, messages, map_entry[0] if map_entry else 0)
 

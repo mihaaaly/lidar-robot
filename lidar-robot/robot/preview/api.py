@@ -1,4 +1,4 @@
-"""Loopback contracts for telemetry, mode, plan and opt-in stationary navigation.
+"""Loopback contracts for telemetry, modes, map saves, planning and stationary navigation.
 
 ``Api`` holds the operations (testable in process); ``Server``/``Handler``
 add: bind ``127.0.0.1``, JSON only, fixed error bodies, no CORS headers.  Direct
@@ -16,10 +16,12 @@ import json
 import logging
 import math
 import re
+import sqlite3
 import threading
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from .map_save import MAX_MAP_AGE, DuplicateName, MapStore, valid_name
 from .ros import PlanError
 from .telemetry import Telemetry, dumps, sanitize
 
@@ -141,11 +143,13 @@ def parse_target(payload: Any) -> tuple[float, float] | None:
 
 class Api:
     def __init__(self, config: Any, telemetry: Telemetry, supervisor: Any, ros: Any = None,
-                 log: logging.Logger | None = None, *, navigation: Any = None) -> None:
+                 log: logging.Logger | None = None, *, navigation: Any = None,
+                 map_store: MapStore | None = None) -> None:
         self._config, self._telemetry, self._supervisor, self._ros = config, telemetry, supervisor, ros
         self._log = log or logging.getLogger("preview.api")
         self._plan_lock = threading.Lock()
         self._navigation = navigation
+        self._map_store = map_store
 
     def close(self) -> None:
         if self._navigation is not None:
@@ -157,8 +161,14 @@ class Api:
         messages = list(snapshot.messages)
         body = {"configured": True, "epoch": snapshot.epoch, "revision": snapshot.revision,
                 "mode": mode, "state": state, "messages": messages}
+        if mode == "planning" and state in ("ready", "error") and getattr(self._config, "live_planning", False):
+            body["planningMapId"] = self._supervisor.planning_map_id
         if self._navigation is not None:
             body["navigation"] = self._navigation.status(snapshot.epoch, snapshot.map_revision)
+        if self._map_store is not None:
+            live_epoch, _, sample = self._telemetry.map_sample(MAX_MAP_AGE)
+            body["mapSaveReady"] = ((mode, state) == ("mapping", "ready") and
+                                    live_epoch == snapshot.epoch and sample is not None)
         while True:
             if len(dumps(body).encode()) <= MAX_TELEMETRY_BYTES or not messages:
                 return 200, body
@@ -166,6 +176,19 @@ class Api:
             messages.pop()
 
     def mode(self, payload: Any) -> tuple[int, dict]:
+        if (isinstance(payload, dict) and set(payload) == {"mode", "mapId"} and
+                payload["mode"] == "planning" and isinstance(payload["mapId"], str) and
+                re.fullmatch(r"catalog-[0-9a-f]{64}", payload["mapId"]) and
+                self._map_store and getattr(self._config, "live_planning", False) and self._navigation is None):
+            try:
+                path = self._map_store.lookup(payload["mapId"])
+            except (OSError, sqlite3.Error, ValueError):
+                return 503, {"error": "unavailable"}
+            if path is None:
+                return 422, {"error": "unknown_map"}
+            if not self._supervisor.request("planning", map_yaml=path, map_id=payload["mapId"]):
+                return 503, {"error": "shutting_down"}
+            return 200, {"mode": "planning"}
         if not isinstance(payload, dict) or set(payload) != {"mode"}:
             return 422, {"error": "invalid_body"}
         mode = payload["mode"]
@@ -179,6 +202,34 @@ class Api:
             return 503, {"error": "shutting_down"}
         # Answer now: the transition may take much longer than the 3 s deadline.
         return 200, {"mode": mode}
+
+    def save_map(self, payload: Any) -> tuple[int, dict]:
+        if (not isinstance(payload, dict) or set(payload) != {"name", "epoch"} or
+                not valid_name(payload["name"]) or not isinstance(payload["epoch"], str) or
+                not _EPOCH.fullmatch(payload["epoch"])):
+            return 422, {"error": "invalid_body"}
+        if self._map_store is None:
+            return 503, {"error": "unavailable"}
+        if self._supervisor.status() != ("mapping", "ready"):
+            return 422, {"error": "not_ready"}
+        epoch, _, sample = self._telemetry.map_sample(MAX_MAP_AGE)
+        # Recheck after capture: a pending mode change cannot turn a planning
+        # map into a saved scan. Subsequent changes don't affect the snapshot.
+        if epoch != payload["epoch"] or self._supervisor.status() != ("mapping", "ready"):
+            return 422, {"error": "not_ready"}
+        grid = Grid.from_message(sample)
+        if grid is None:
+            return 422, {"error": "invalid_map"}
+        try:
+            file = self._map_store.save(payload["name"], grid)
+        except DuplicateName:
+            return 409, {"error": "duplicate_name"}
+        except ValueError:
+            return 422, {"error": "invalid_map"}
+        except (OSError, sqlite3.Error):
+            self._log.exception("could not persist the live map")
+            return 503, {"error": "unavailable"}
+        return 200, {"map_file": file}
 
     def plan(self, payload: Any) -> tuple[int, dict]:
         if self._supervisor.status() != ("planning", "ready"):
@@ -268,16 +319,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._guard():
             return
         path = urlsplit(self.path).path
-        if path not in ("/mode", "/plan", "/navigation"):
+        operations = {"/mode": "mode", "/plan": "plan", "/navigation": "navigation", "/save-map": "save_map"}
+        if path not in operations:
             return self._reply(404, {"error": "not_found"})
-        if path == "/navigation" and "?" in self.path:
+        if path in ("/navigation", "/save-map") and "?" in self.path:
             return self._reply(400, {"error": "invalid_query"})
         payload = self._body()
         if payload is _REJECTED:
             return
         api = self.server.api  # type: ignore[attr-defined]
-        operation = {"/mode": "mode", "/plan": "plan", "/navigation": "navigation"}[path]
-        self._reply(*getattr(api, operation)(payload))
+        self._reply(*getattr(api, operations[path])(payload))
 
     def do_PUT(self) -> None:  # noqa: N802
         if self._guard():

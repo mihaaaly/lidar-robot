@@ -14,9 +14,13 @@ demóadatra, és nem kapcsolódik a rosbridge-hez.
    Hagyd mozdulatlanul a robotot az IMU kalibrációja alatt. A **Radar** nézet a
    friss LiDAR-pontokat, a **Live Map** a SLAM-rácsot, a robot pozícióját és a
    rácsra vetített LiDAR-pontokat mutatja. Az odometria és az IMU külön olvasható.
-3. A **Route planning** mód ugyanazokat a szenzorokat, de az élő SLAM helyett
-   a telepítéskor megadott mentett térképet és az AMCL-t használja. A telepített
-   próbatérképhez a robot legyen a felvétel eredeti indulási helyén és irányában.
+3. A telepített **Route planning** alapból az aktuális helyszínt térképezi fel.
+   Ha Mapping módból váltasz, a már felmért terület és a pozíció megmarad.
+   Ha előtte kiválasztasz egy mentett térképet, az élő LiDAR-mintát a rendszer
+   a mentett falakhoz illeszti, és innen indítja az AMCL helymeghatározást.
+   Maradjon mozdulatlan a robot induláskor. Ha több hely is hasonló vagy
+   a minta nem illik a térképre, nem indul el a mentett térképes tervezés.
+   Ilyenkor válts élő térképre vagy próbáld jellegzetesebb helyről.
    Jelölj ki egy ismert szabad cellát, majd nyomd meg a **Calculate route** gombot.
    Ha a Nav2 talál utat, szaggatott vonal látszik. A robot nem követi az utat.
 4. A **Sensors off** leállítja az előnézeti ROS-folyamatokat. A mód az egész
@@ -26,16 +30,27 @@ demóadatra, és nem kapcsolódik a rosbridge-hez.
 
 Az alapértelmezett előnézet nem indít motorvezérlőt vagy útvonalkövetőt. A Nav2
 csak `ComputePathToPose` actiont kap. A Live Map és a Radar ugyanazt az aktuális
-LiDAR-adatot használja. A katalógusban választott térkép nem módosítja sem a
-mentett próbatérképet, sem a `/map` kiadóját.
+LiDAR-adatot használja. A mentett térkép csak a tervezési mód indításakor
+töltődik be. A külön állópróba rögzített térképet használ, nem élő SLAM-ot.
 
 A Workspace kézi panelje ettől külön működik: a [kézi vezérlés](workspace-manual-control.md)
 csak konfigurált és elérhető adapterrel aktív. A **Sensors off** az előnézetet
 állítja le, nem a hajtást; a kézi **STOP** a hajtásra vonatkozik. A két profil
 közös Pi-próbája még nincs igazolva.
 
-A próbatérképhez lásd a [felmérés, mentés és visszatöltés menetét](test-course-map.md).
-Ments **Mapping** módban, a szenzorok leállítása vagy módváltás előtt.
+### Élő térkép mentése
+
+A **Live Mode → Mapping → Live Map** nézetben írd be a térkép nevét, és nyomd
+meg a **Save map** gombot, mielőtt módot váltasz vagy leállítod a szenzorokat.
+A gomb friss SLAM-térképpel használható. A robot YAML–PGM fájlpárt ment, és
+siker esetén a **View saved maps** linkkel megnyithatod a **Maps** listát.
+Azonos néven nem ír felül térképet. A mentés nem állítja le a felmérést,
+nem állít be bázispontot és nem változtatja meg a tervezéshez használt térképet.
+Ez a funkció csak [konfigurált roboton](../deploy/README.md#webes-térképmentés)
+érhető el, a statikus demóban nem.
+
+A külön, parancssoros próbatérképhez lásd a
+[felmérés, mentés és visszatöltés menetét](test-course-map.md).
 
 ## Nav2-próba lekapcsolt motortáppal
 

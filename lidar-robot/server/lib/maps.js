@@ -15,9 +15,14 @@ function normalizeCatalog(rows) {
 
     return rows.map(function (row) {
         if (!row || typeof row.map_name !== "string" || !row.map_name.trim() ||
-            typeof row.map_file !== "string" || !row.map_file.trim() ||
-            ![row.home_x, row.home_y, row.home_theta].every(Number.isFinite)) {
+            typeof row.map_file !== "string" || !row.map_file.trim()) {
             throw new Error("Invalid map row");
+        }
+
+        const pose = [row.home_x, row.home_y, row.home_theta];
+        const noBase = pose.every(value => value === null);
+        if (!noBase && !pose.every(Number.isFinite)) {
+            throw new Error("Invalid map base");
         }
 
         const name = row.map_name;
@@ -33,7 +38,7 @@ function normalizeCatalog(rows) {
             id: "catalog-" + createHash("sha256").update(name).digest("hex"),
             map_name: name,
             map_file: file,
-            home_pose: { x: row.home_x, y: row.home_y, theta: row.home_theta }
+            home_pose: noBase ? null : { x: row.home_x, y: row.home_y, theta: row.home_theta }
         };
     });
 }
