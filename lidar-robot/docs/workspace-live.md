@@ -28,6 +28,8 @@ demóadatra, és nem kapcsolódik a rosbridge-hez.
    bezárása vagy a demóra váltás nem állítja le a közösen használt szenzorokat.
    Az útvonal csak a kérő lapon látszik, módváltáskor törlődik.
 
+A teljes bemutató ellenőrzési pontjait a [demó menete](project/ROADMAP.md) foglalja össze.
+
 ### Felügyelt célkövetés mentett térképen
 
 Az integrált szolgáltatás induláskor nem mozgatja a robotot. Az élő SLAM csak
@@ -101,7 +103,7 @@ A külön engedélyezett `--stationary-navigation` profil valódi Nav2 actiont k
 de nem indít motorvezérlőt. A vezérlő kimenete a helyi
 `/workspace_stationary/velocity` diagnosztikai témára kerül, nem `/cmd_vel`-re.
 A motortáp maradjon fizikailag lekapcsolva. A Pi-próba előfeltételei:
-[telepítés](../deploy/README.md#36-nav2-próba-lekapcsolt-motortáppal).
+[telepítés](../deploy/README.md#nav2-próba-lekapcsolt-motortáppal).
 
 1. **Live Mode → Route planning → Live Map**. Ellenőrizd a kezdőpontot, az
    irányt és a LiDAR-illeszkedést az aktuális Nav2-térképen. Az álló próba a

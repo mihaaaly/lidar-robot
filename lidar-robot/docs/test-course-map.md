@@ -1,11 +1,9 @@
 # Próbatérkép felmérése lekapcsolt motortáppal
 
-A cél nem a teljes szoba feltérképezése. A következő Nav2-próbához elég egy
-kicsi, jól felismerhető pályarész, amelyen a kezdőhely és egy szabad cél közötti út
-folytonos, és a robot körül van hely a Nav2 biztonsági ráhagyásának. A próba
-nem igényli a hajtás javítását: **a motortáp végig fizikailag lekapcsolva marad**, a
-kézi vezérlőgombokat nem használjuk. Ha a robot így nem tolható könnyen, vagy a
-kábel nem ér el megfelelő szabad területig, a felmérést halasszuk el.
+Válassz rövid, jól felismerhető pályát, szabad kezdőhellyel és céllal.
+**A motortáp végig fizikailag lekapcsolva marad.** Ne használd a kézi vezérlést.
+Ha a robot így nem tolható könnyen, vagy a kábel nem ér el a szabad területig,
+ne kezdd el a felmérést.
 
 ## Felmérés
 
